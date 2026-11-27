@@ -8,18 +8,31 @@
 
 > Upload bank-statement PDFs, extract a **Postgres ledger**, and ask questions with a **shared pipeline**. Choose **Pipeline**, **CrewAI**, or **Deep Agents**. Local LLMs via LiteLLM (vLLM, SGLang, Strata, LM Studio, Ollama).
 
-**Run book:** [docs/guides/getting-started.md](docs/guides/getting-started.md) · **Terms:** [CONTEXT.md](CONTEXT.md)
+**Scripts:** [docs/guides/getting-started.md](docs/guides/getting-started.md) · **Manual (no scripts):** [docs/guides/manual-setup.md](docs/guides/manual-setup.md) · **Terms:** [CONTEXT.md](CONTEXT.md)
 
 ---
 
 ## Quick start
 
+**With scripts**
+
 ```bash
-./scripts/setup.sh          # infra/.env + JWT; admin admin@bankai.local / changeme
+./scripts/setup.sh          # infra/.env + JWT
 ./scripts/up.sh             # Postgres, Redis, Qdrant, RustFS, API :8000, worker
 ./scripts/preflight.sh      # health + login + sample upload
 ./scripts/dev-frontend.sh   # http://localhost:5173
 ```
+
+**Manual** (same stack, no `./scripts`)
+
+```bash
+cp infra/.env.example infra/.env   # then edit JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+cd infra && docker compose up -d --build
+curl -s http://localhost:8000/api/health
+cd ../frontend && npm install && npm run dev
+```
+
+Full commands, ports, overlays, and pitfalls: [docs/guides/manual-setup.md](docs/guides/manual-setup.md).
 
 | Script | Purpose |
 |--------|---------|

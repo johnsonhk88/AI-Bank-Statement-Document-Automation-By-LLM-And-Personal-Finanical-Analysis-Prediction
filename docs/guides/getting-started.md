@@ -1,6 +1,8 @@
 # Getting started
 
-One path from clone to a running BankAI stack.
+One path from clone to a running BankAI stack using **`./scripts`**.
+
+To run the same Compose services **without scripts**, use [manual-setup.md](manual-setup.md).
 
 **Stores**
 
