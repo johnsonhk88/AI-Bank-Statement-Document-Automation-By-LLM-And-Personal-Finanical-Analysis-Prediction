@@ -104,8 +104,8 @@ curl -s http://localhost:8000/api/health | python -m json.tool
 | `5432` | Postgres | always | |
 | `6379` | Redis | always | Celery broker |
 | `6333` | Qdrant | always | UI at http://localhost:6333/dashboard |
-| `9000` | MinIO S3 | always | PDF objects |
-| `9001` | MinIO console | always | http://localhost:9001 |
+| `9000` | RustFS S3 | always | PDF objects |
+| `9001` | RustFS console | always | http://localhost:9001 |
 | `8000` | FastAPI | always | http://localhost:8000/api/docs |
 | `5173` | Vite | dev | proxies `/api` → `http://localhost:8000` |
 | `80` | Nginx | `--profile prod` | SPA + `/api` |
@@ -216,7 +216,7 @@ curl -s -X DELETE http://localhost:8000/api/documents/$DOC_ID \
 # 204, or 409 if a run item is still pending/running
 ```
 
-Soft-delete does **not** remove the object from MinIO/S3.
+Soft-delete does **not** remove the object from RustFS/S3.
 
 ### 7.9 Health
 
@@ -229,12 +229,11 @@ curl -s http://localhost:8000/api/health | python -m json.tool
 ## 8. Object storage details
 
 - Browser → API multipart → `PutObject` (or local disk). No presigned browser uploads.
-- Object key: `uploads/<yyyy>/<mm>/<uuid>.pdf`
-- Worker copies the object to a temp file (CrewAI/PyMuPDF need a path), then deletes the temp file.
+- Object key: `documents/<sha256>.pdf`
+- Worker copies the object to a temp file (PyMuPDF needs a path), then deletes the temp file.
 - Download: `GET /api/documents/{id}/content` streams through the API (auth required).
-- MinIO console: http://localhost:9001 with `S3_ACCESS_KEY` / `S3_SECRET_KEY`.
-
-AWS puts use SSE-S3 (`AES256`). The cloud bucket is **not** auto-created — create it first. MinIO buckets are created by `minio-init` (and again by the API if the endpoint is set).
+- RustFS console: http://localhost:9001 with `S3_ACCESS_KEY` / `S3_SECRET_KEY`.
+- The API creates the bucket on first put/health (`ensure_bucket`). No `mc` sidecar.
 
 ---
 
@@ -305,7 +304,7 @@ Set **plain** `ADMIN_PASSWORD` in `infra/.env` (default `changeme`). Prod also r
 ./scripts/down.sh && ./scripts/up.sh
 ```
 
-MinIO must be healthy; `S3_ACCESS_KEY` must match `MINIO_ROOT_USER`.
+RustFS must be healthy; `S3_ACCESS_KEY` / `S3_SECRET_KEY` must match `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY`.
 
 ### Frontend (Vite) cannot reach the API
 
@@ -350,7 +349,7 @@ cd infra && docker compose ps backend
 | `5432` | Stop host Postgres, or remap in an override file |
 | `6333` | Stop host Qdrant |
 | `8000` | Stop the other process (do not put vLLM here) |
-| `9000` / `9001` | Stop another MinIO |
+| `9000` / `9001` | Stop another object store |
 | `5173` | Change `server.port` in `frontend/vite.config.ts` |
 | `80` | Remap Nginx or run without `--profile prod` |
 
@@ -387,14 +386,14 @@ docker compose exec backend alembic -c alembic.ini current
 
 ### Frontend can't reach API in dev
 
-The Vite dev server proxies `/api` to `http://backend:8000`. Verify:
+Host Vite (`./scripts/dev-frontend.sh`) proxies `/api` to `http://127.0.0.1:8000`. Do **not** use Docker hostnames `api` or `backend` on the host.
 
 ```bash
 cd infra && docker compose ps backend
 curl http://localhost:8000/api/health
 ```
 
-If the Vite proxy fails, check `frontend/vite.config.ts` — `proxy: { "/api": "http://backend:8000" }`.
+If the proxy fails (`EAI_AGAIN api`), restart Vite after `frontend/vite.config.ts` points at `127.0.0.1:8000`.
 
 ### Qdrant data persists across restarts
 
@@ -440,7 +439,7 @@ cd frontend && npm test
 # --- Health / docs ---
 curl -s http://localhost:8000/api/health | python -m json.tool
 # Swagger: http://localhost:8000/api/docs
-# MinIO:  http://localhost:9001
+# RustFS: http://localhost:9001
 ```
 
 ---
