@@ -59,6 +59,15 @@ def _build_mocks():
     return item_id, mock_item, mock_run, mock_doc, mock_adapter
 
 
+def _mock_store():
+    mock_store = MagicMock()
+    mock_cm = MagicMock()
+    mock_cm.__enter__.return_value = "/tmp/test.pdf"
+    mock_cm.__exit__.return_value = False
+    mock_store.as_local_path.return_value = mock_cm
+    return mock_store
+
+
 def _make_session_mock(*execute_results):
     mock_session = MagicMock()
     mock_session.execute = AsyncMock(side_effect=list(execute_results))

@@ -63,21 +63,25 @@ Pipeline stages (shared by every harness): extract → optional OCR → redact P
 
 ---
 
-## Local LLMs (vLLM / SGLang / Strata / LM Studio / Ollama)
+## Ports
 
-BankAI does not start the GPU engine. Run one of these, then select it in **New analysis**:
+| Port | Service |
+|------|---------|
+| `5173` | Vite UI (dev) |
+| `80` | Nginx UI (prod profile) |
+| `8000` | FastAPI (`/api/*`) |
+| `5432` | PostgreSQL |
+| `6379` | Redis |
+| `6333` | Qdrant |
+| `9000` | MinIO S3 API |
+| `9001` | MinIO console (login = `S3_ACCESS_KEY` / `S3_SECRET_KEY`) |
+| `3001` | Grafana (optional monitoring stack) |
 
-| Engine | GitHub | Default URL (host) | BankAI provider |
-|--------|--------|--------------------|-----------------|
-| **vLLM** | [docker-vllm-serving-engine](https://github.com/johnsonhk88/docker-vllm-serving-engine) | `http://127.0.0.1:8001/v1` | `vllm` |
-| **SGLang** | [sglang-llm-inference-engine](https://github.com/johnsonhk88/sglang-llm-inference-engine) | `http://127.0.0.1:30000/v1` | `sglang` |
-| **Strata** | [strata-llm-inference-engine](https://github.com/johnsonhk88/strata-llm-inference-engine) | `http://127.0.0.1:8080/v1` | `strata` |
-| LM Studio | — | `http://127.0.0.1:1234/v1` | `lm-studio` |
-| Ollama | — | `http://127.0.0.1:11434` | `ollama` |
+BankAI FastAPI **owns :8000**. If you run vLLM, bind it to **:8001**.
 
-**Port clash:** BankAI FastAPI uses **`:8000`**. Start vLLM with `--port 8001`.
+---
 
-When the engine is up, `GET /api/llm-models` fills the dropdown from live `/v1/models`. YAML is the fallback when the engine is down.
+## Object storage
 
 ```bash
 docker compose -f infra/monitoring/docker-compose.yml up -d

@@ -24,28 +24,29 @@
 
 ### Required
 
-- **Docker Engine** + **Docker Compose v2** (`docker compose` subcommand, not `docker-compose`)
-- **Node.js 20+** (for running the frontend dev server locally; optional if using prod profile only)
-- **Python 3.11+** (for running backend tests on the host; optional if testing inside the container)
-- Sample PDF: `data/samples/Dummy-Bank-Statement.pdf` (already in the repo; used for smoke testing)
+- **Docker Engine** + **Docker Compose v2** (`docker compose`, not `docker-compose`)
+- **Node.js 20+** if you run the Vite dev server (not needed for `--profile prod`)
+- **Python 3.11+** to generate `ADMIN_PASSWORD_HASH` or run host tests
+- Sample PDF: `data/samples/Dummy-Bank-Statement.pdf`
 
-### Optional — LLM provider
+### Optional — LLM
 
-The app uses **LiteLLM** under the hood. Choose one of:
+LiteLLM needs **one** reachable provider for CrewAI analysis:
 
-| Provider | What you need | Notes |
-|----------|---------------|-------|
-| **LM Studio** (local, free) | [LM Studio](https://lmstudio.ai/) running on `:1234` with a model loaded | Default in `llm_providers.yaml`; macOS/Windows use `host.docker.internal`; Linux see troubleshooting section |
-| **Ollama** (local, free) | [Ollama](https://ollama.com/) running with e.g. `ollama pull llama3.2` | |
-| **OpenRouter** (cloud, paid) | `OPENROUTER_API_KEY` from [openrouter.ai](https://openrouter.ai/) | |
-| **Google Gemini** (cloud, free tier) | `GOOGLE_API_KEY` from [aistudio.google.com](https://aistudio.google.com/) | |
-| **OpenAI** (cloud, paid) | `OPENAI_API_KEY` from [platform.openai.com](https://platform.openai.com/) | |
+| Provider | What you need |
+|----------|----------------|
+| **LM Studio** (local, free) | App running on `:1234` with a model loaded. Compose reaches it via `host.docker.internal`. |
+| **Ollama** (local, free) | e.g. `ollama pull llama3.2` |
+| **vLLM / SGLang / Strata** | See [local-llm-and-monitoring.md](local-llm-and-monitoring.md). Do **not** bind them to `:8000`. |
+| **OpenRouter / Gemini / OpenAI / Groq** | Set the matching `*_API_KEY` in `infra/.env` |
 
 **Pipeline** extract works without an LLM. CrewAI / Deep Agents report refinement needs a reachable provider.
 
 ---
 
 ## 2. Configuration
+
+Always copy the template **next to compose** so `docker compose` loads it:
 
 ```bash
 ./scripts/setup.sh
@@ -96,9 +97,25 @@ curl -s http://localhost:8000/api/health | python -m json.tool
 
 ---
 
-## 5. Run — Prod profile
+## 3. Ports
 
-Prod profile builds the React SPA and serves everything through Nginx on `:80` (single origin, no CORS needed).
+| Port | Service | When | Notes |
+|------|---------|------|-------|
+| `5432` | Postgres | always | |
+| `6379` | Redis | always | Celery broker |
+| `6333` | Qdrant | always | UI at http://localhost:6333/dashboard |
+| `9000` | MinIO S3 | always | PDF objects |
+| `9001` | MinIO console | always | http://localhost:9001 |
+| `8000` | FastAPI | always | http://localhost:8000/api/docs |
+| `5173` | Vite | dev | proxies `/api` → `http://localhost:8000` |
+| `80` | Nginx | `--profile prod` | SPA + `/api` |
+| `3001` | Grafana | monitoring compose | optional |
+
+---
+
+## 4. Run — development
+
+From **`infra/`** (so `.env` is picked up):
 
 ```bash
 ./scripts/up.sh --prod
@@ -107,11 +124,11 @@ Prod profile builds the React SPA and serves everything through Nginx on `:80` (
 
 ---
 
-## 6. Step-by-step HTTP smoke test
+## 7. HTTP smoke test
 
-Use these `curl` commands to verify every endpoint manually.
+Run these from the **repo root** (so the sample PDF path works). Stack must be up.
 
-### 6.1 Login and get token
+### 7.1 Login
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/login \
@@ -123,46 +140,45 @@ echo "Token: ${TOKEN:0:20}..."
 
 If this returns empty, check `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `infra/.env` (default `changeme`).
 
-### 6.2 Verify token
+### 7.2 Who am I
 
 ```bash
 curl -s http://localhost:8000/api/auth/me \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-# Expected: {"id":"<uuid>","email":"admin@bankai.local","is_admin":true}
+# {"id":"<uuid>","email":"admin@bankai.local","is_admin":true}
 ```
 
-### 6.3 List LLM models
+### 7.3 LLM catalog
 
 ```bash
-curl -s http://localhost:8000/api/llm-models | python -m json.tool | head -30
-# Shows providers with available/unavailable flags
+curl -s http://localhost:8000/api/llm-models | python -m json.tool | head -40
 ```
 
-### 6.4 Upload a PDF
+### 7.4 Upload a PDF
 
 ```bash
 DOC_RESP=$(curl -s -X POST http://localhost:8000/api/documents \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@../data/samples/Dummy-Bank-Statement.pdf")
+  -F "file=@data/samples/Dummy-Bank-Statement.pdf")
 echo "$DOC_RESP" | python -m json.tool
-# Save the document ID
 DOC_ID=$(echo "$DOC_RESP" | python -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
 
-Upload the same PDF again — response will include `"deduplicated":true` and return the existing document row.
+Upload the same file again → `"deduplicated": true` and the same id. Object storage is not written a second time.
 
-### 6.5 Upload rejects non-PDF
+### 7.5 Non-PDF is rejected
 
 ```bash
-curl -s -X POST http://localhost:8000/api/documents \
+curl -s -o /tmp/bankai-upload.json -w "%{http_code}" -X POST http://localhost:8000/api/documents \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@/etc/hosts;filename=test.txt" | python -m json.tool
-# Expected: 422 {"error":{"code":"VALIDATION_ERROR","message":"Only PDF files accepted"}}
+  -F "file=@/etc/hosts;filename=test.txt"
+# 422
+# {"error":{"code":"VALIDATION","message":"Only PDF files are accepted"}}
 ```
 
-### 6.6 Create an agent run (batch)
+### 7.6 Start an analysis
 
-Pick a working provider + model from step 6.3. Example with LM Studio:
+Use a **available** provider/model from 7.3:
 
 ```bash
 RUN_RESP=$(curl -s -X POST http://localhost:8000/api/agent-runs \
@@ -173,50 +189,36 @@ echo "$RUN_RESP" | python -m json.tool
 RUN_ID=$(echo "$RUN_RESP" | python -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
 
-### 6.7 Poll batch status
+### 7.7 Poll the batch
 
 ```bash
 curl -s http://localhost:8000/api/agent-runs/$RUN_ID \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-# Status transitions: pending → running → succeeded | partial | failed
-# When succeeded: markdown_report + transactions populated
+# pending → running → succeeded | partial | failed
 ```
 
-Repeat every ~2s until terminal status. (The frontend does this automatically via `useBatchPolling`.)
-
-### 6.8 List all batches
+### 7.8 List / retry / delete
 
 ```bash
 curl -s "http://localhost:8000/api/agent-runs?limit=5" \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-```
 
-### 6.9 Retry failed items (if any)
-
-```bash
 curl -s -X POST "http://localhost:8000/api/agent-runs/$RUN_ID/retry" \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-# 202 {"retried_item_ids":[...]}
-# Or 422 if no failed items
-```
+# 202 {"retried_item_ids":[...]}  or 422 if nothing failed
 
-### 6.10 Soft-delete batch
-
-```bash
 curl -s -X DELETE http://localhost:8000/api/agent-runs/$RUN_ID \
-  -H "Authorization: Bearer $TOKEN" -w "%{http_code}"
-# Expected: 204
-```
+  -H "Authorization: Bearer $TOKEN" -w "%{http_code}\n"
+# 204
 
-### 6.11 Soft-delete document
-
-```bash
 curl -s -X DELETE http://localhost:8000/api/documents/$DOC_ID \
-  -H "Authorization: Bearer $TOKEN" -w "%{http_code}"
-# Expected: 204 (unless referenced by a running item → 409)
+  -H "Authorization: Bearer $TOKEN" -w "%{http_code}\n"
+# 204, or 409 if a run item is still pending/running
 ```
 
-### 6.12 Health check (no auth needed)
+Soft-delete does **not** remove the object from MinIO/S3.
+
+### 7.9 Health
 
 ```bash
 curl -s http://localhost:8000/api/health | python -m json.tool
@@ -224,15 +226,21 @@ curl -s http://localhost:8000/api/health | python -m json.tool
 
 ---
 
-## 7. Testing — Backend (pytest)
+## 8. Object storage details
 
-### How tests are structured
+- Browser → API multipart → `PutObject` (or local disk). No presigned browser uploads.
+- Object key: `uploads/<yyyy>/<mm>/<uuid>.pdf`
+- Worker copies the object to a temp file (CrewAI/PyMuPDF need a path), then deletes the temp file.
+- Download: `GET /api/documents/{id}/content` streams through the API (auth required).
+- MinIO console: http://localhost:9001 with `S3_ACCESS_KEY` / `S3_SECRET_KEY`.
 
-Tests live at `backend/app/tests/`. The conftest mocks `crewai`, `litellm`, `instructor`, and `langchain_*` modules so **most tests run without a real LLM, Qdrant, or Postgres** — only the adapter contract, API validation rules, registry logic, and worker state machine are verified.
+AWS puts use SSE-S3 (`AES256`). The cloud bucket is **not** auto-created — create it first. MinIO buckets are created by `minio-init` (and again by the API if the endpoint is set).
 
-### Env vars for tests
+---
 
-Setting the test requires only a subset of production env vars:
+## 9. Testing — backend
+
+`backend/app/tests/conftest.py` mocks `crewai`, `litellm`, `instructor`, and `langchain_*`. Most tests need no Postgres, Qdrant, or LLM. `STORAGE_BACKEND` defaults to `local`.
 
 ```bash
 export POSTGRES_USER=test POSTGRES_PASSWORD=test POSTGRES_HOST=localhost
@@ -240,65 +248,38 @@ export JWT_SECRET=test-secret ADMIN_EMAIL=admin@test.com ADMIN_PASSWORD=changeme
 # The hash above is bcrypt('password') — safe for test-only use
 ```
 
-### Run from host
-
 ```bash
-cd backend && pip install -e ".[dev]"
+# inside the container
+cd infra
+docker compose exec backend python -m pytest app/tests/ -v
+
+# on the host (venv with backend/requirements.txt)
+cd backend
 python -m pytest app/tests/ -v
 ```
 
-### Run inside the container
+| File | What it covers |
+|------|----------------|
+| `test_api_auth.py` | Login 401, `/me` shape |
+| `test_api_documents.py` | Non-PDF / auth / size helper |
+| `test_storage.py` | Local + S3 (moto) put/get/stream/dedup keys |
+| `test_api_agent_runs.py` | Empty ids, unknown agent |
+| `test_api_llm.py` | `/llm-models` providers |
+| `test_crewai_adapter.py` | Adapter contract with mocked Crew |
+| `test_worker_task.py` | pending → running → succeeded/failed/partial |
 
-```bash
-docker compose exec backend python -m pytest app/tests/ -v
-```
-
-### Run a single test file
-
-```bash
-python -m pytest app/tests/test_api_agent_runs.py -v
-```
-
-### Test file reference
-
-| File | What it tests | Needs Postgres? |
-|------|---------------|-----------------|
-| `test_api_auth.py` | Login 401 on bad creds, me endpoint shape | Some tests |
-| `test_api_documents.py` | Upload rejects non-PDF, requires auth | No |
-| `test_api_agent_runs.py` | Rejects empty doc_ids, unknown agent | No |
-| `test_api_llm.py` | `/llm-models` returns providers | No |
-| `test_crewai_adapter.py` | Adapter `run()` returns AgentResult with mocked Crew + mocked extractor | No |
-| `test_worker_task.py` | Runner status transitions (pending→running→succeeded/failed), run status machine | No (eager Celery + mock adapter) |
+There is no `.[dev]` extra on `backend/pyproject.toml` — install `backend/requirements.txt`.
 
 ---
 
-## 8. Testing — Frontend (vitest)
+## 10. Testing — frontend
 
 ```bash
-cd frontend && npm install
-```
-
-### Run all tests (one-shot)
-
-```bash
-npm run test
-```
-
-### Watch mode (re-run on changes)
-
-```bash
+cd frontend
+npm install
+npm test              # vitest once
 npm run test:watch
-```
-
-### Lint
-
-```bash
 npm run lint
-```
-
-### Verify production build
-
-```bash
 npm run build
 ```
 
@@ -313,7 +294,7 @@ npm run build
 
 ---
 
-## 9. Troubleshooting
+## 11. Troubleshooting
 
 ### Container won't start — admin password
 
@@ -324,9 +305,9 @@ Set **plain** `ADMIN_PASSWORD` in `infra/.env` (default `changeme`). Prod also r
 ./scripts/down.sh && ./scripts/up.sh
 ```
 
-### LM Studio (local LLM) unreachable from container
+MinIO must be healthy; `S3_ACCESS_KEY` must match `MINIO_ROOT_USER`.
 
-The default `llm_providers.yaml` uses `http://host.docker.internal:1234/v1` for LM Studio.
+### Frontend (Vite) cannot reach the API
 
 - **macOS / Windows:** Docker Desktop provides `host.docker.internal` automatically.
 - **Linux:** Requires Docker 20.10+. If it doesn't resolve, add to `infra/docker-compose.yml`:
@@ -358,6 +339,43 @@ Ports already in use on the host:
 The API container runs `alembic upgrade head` on startup. If it was skipped or the DB was recreated:
 
 ```bash
+curl -s http://localhost:8000/api/health
+cd infra && docker compose ps backend
+```
+
+### Port already in use
+
+| Port | Typical fix |
+|------|-------------|
+| `5432` | Stop host Postgres, or remap in an override file |
+| `6333` | Stop host Qdrant |
+| `8000` | Stop the other process (do not put vLLM here) |
+| `9000` / `9001` | Stop another MinIO |
+| `5173` | Change `server.port` in `frontend/vite.config.ts` |
+| `80` | Remap Nginx or run without `--profile prod` |
+
+### Worker stuck on `pending`
+
+```bash
+cd infra
+docker compose logs worker | tail -30
+# "celery@… ready" is good
+# "Cannot connect to redis://redis:6379/0" → wait for Redis healthy
+```
+
+No LLM configured → items go `failed` with an inference error, not `pending`.
+
+### GPU / Compose fails on `deploy.resources`
+
+Comment out both `deploy:` blocks in `infra/docker-compose.yml` if you have no NVIDIA runtime.
+
+### Migrations
+
+Startup runs `alembic upgrade head`. To retry:
+
+```bash
+cd infra
+docker compose exec backend alembic -c alembic.ini current
 docker compose exec backend alembic -c alembic.ini upgrade head
 ```
 
@@ -398,7 +416,7 @@ docker compose logs worker | tail -20
 
 ---
 
-## 10. Cheat sheet
+## 12. Cheat sheet
 
 ```bash
 # --- Scripts ---
@@ -412,30 +430,22 @@ docker compose logs worker | tail -20
 ./scripts/dev-frontend.sh
 
 # --- Alembic ---
-docker compose exec backend alembic -c alembic.ini current          # show current DB revision
-docker compose exec backend alembic -c alembic.ini upgrade head     # apply all migrations
-docker compose exec backend alembic -c alembic.ini downgrade -1     # rollback one revision
+docker compose exec backend alembic -c alembic.ini current
+docker compose exec backend alembic -c alembic.ini upgrade head
 
-# --- Backend tests ---
-docker compose exec backend python -m pytest app/tests/ -v              # all tests
-docker compose exec backend python -m pytest app/tests/ -v -k "auth"    # filter by name
-cd backend && python -m pytest app/tests/ -v                            # run on host
+# --- Tests ---
+docker compose exec backend python -m pytest app/tests/ -v
+cd frontend && npm test
 
-# --- Frontend ---
-cd frontend && npm run dev           # Vite HMR on :5173
-cd frontend && npm run test          # vitest one-shot
-cd frontend && npm run test:watch    # vitest watch
-cd frontend && npm run build         # production build check
-cd frontend && npm run lint          # ESLint
-
-# --- Service health ---
+# --- Health / docs ---
 curl -s http://localhost:8000/api/health | python -m json.tool
-curl -s http://localhost:8000/api/docs   # Swagger UI URL (open in browser)
+# Swagger: http://localhost:8000/api/docs
+# MinIO:  http://localhost:9001
 ```
 
 ---
 
-## 11. References
+## 13. References
 
 - **Getting started:** [getting-started.md](./getting-started.md)
 - **Full-stack app design spec (historical):** [docs/specs/2026-07-25-full-stack-app-design.md](../specs/2026-07-25-full-stack-app-design.md)

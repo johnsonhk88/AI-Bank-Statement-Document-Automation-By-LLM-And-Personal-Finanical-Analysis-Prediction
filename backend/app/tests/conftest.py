@@ -1,5 +1,8 @@
+import os
 import sys
 from unittest.mock import MagicMock
+
+os.environ.setdefault("STORAGE_BACKEND", "local")
 
 _mock_modules = [
     "crewai",
