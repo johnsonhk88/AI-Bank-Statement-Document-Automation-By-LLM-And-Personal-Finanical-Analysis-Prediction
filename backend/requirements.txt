@@ -53,9 +53,13 @@ pydantic-settings>=2.0.0
 # --- HTTP Client ---
 httpx==0.28.1
 
+# --- Object storage (MinIO / AWS S3 / R2) ---
+boto3>=1.35.0,<2
+
 # --- Testing ---
 pytest>=8.0.0
 pytest-asyncio>=0.24.0
+moto>=5.0.0,<6
 
 # --- YAML ---
 PyYAML==6.0.2

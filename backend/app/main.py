@@ -37,7 +37,12 @@ async def health():
         import qdrant_client; qc = qdrant_client.QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY or None)
         qc.get_collections(); qdrant_status = "ok"
     except Exception: qdrant_status = "down"
-    return {"status":"ok","db":db_status,"redis":redis_status,"qdrant":qdrant_status}
+    try:
+        from app.core.storage import get_store
+        storage_status = "ok" if get_store().health() else "down"
+    except Exception:
+        storage_status = "down"
+    return {"status":"ok","db":db_status,"redis":redis_status,"qdrant":qdrant_status,"storage":storage_status}
 
 from app.api.auth import router as auth_router
 from app.api.llm import router as llm_router

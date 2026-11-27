@@ -38,6 +38,38 @@ services:
       timeout: 5s
       retries: 5
 
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-bankai}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-bankai-minio-dev}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-bankai}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-bankai-minio-dev}
+      S3_BUCKET: ${S3_BUCKET:-bankai-uploads}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$S3_BUCKET"
+
   backend:
     build:
       context: ..
@@ -50,6 +82,8 @@ services:
       redis:
         condition: service_healthy
       qdrant:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     deploy:
       resources:
@@ -81,6 +115,14 @@ services:
       SGLANG_API_KEY: ${SGLANG_API_KEY:-}
       STRATA_API_KEY: ${STRATA_API_KEY:-}
       GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3001}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-bankai-uploads}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-bankai}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-bankai-minio-dev}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-52428800}
     ports:
       - "8000:8000"
     command: >
@@ -99,6 +141,8 @@ services:
       redis:
         condition: service_healthy
       qdrant:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     deploy:
       resources:
@@ -129,6 +173,14 @@ services:
       VLLM_API_KEY: ${VLLM_API_KEY:-}
       SGLANG_API_KEY: ${SGLANG_API_KEY:-}
       STRATA_API_KEY: ${STRATA_API_KEY:-}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-bankai-uploads}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-bankai}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-bankai-minio-dev}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-52428800}
     command: >
       sh -c "cd /app/backend && celery -A app.worker.celery_app worker --loglevel=info --concurrency=2"
 
@@ -146,3 +198,4 @@ services:
 volumes:
   pgdata:
   qdrant_data:
+  minio_data:

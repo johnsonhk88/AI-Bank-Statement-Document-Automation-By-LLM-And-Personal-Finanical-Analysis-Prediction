@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.core.storage import get_store
 from app.db.session import AsyncSessionLocal
 from app.models.agent_run import AgentRun, AgentRunItem
 from app.models.document import Document
@@ -61,18 +61,17 @@ async def run_item_async(item_id: UUID) -> None:
         item.started_at = datetime.datetime.now(datetime.UTC)
         await db.commit()
 
-        full_path = settings.UPLOAD_ROOT.parent / doc.storage_path
-
         adapter = agent_registry.get(run.agent)
 
         try:
-            result = await adapter.run(
-                pdf_path=str(full_path),
-                question=run.question,
-                llm_provider_id=run.llm_provider,
-                llm_model_id=run.llm_model,
-                agent_run_item_id=item.id,
-            )
+            with get_store().as_local_path(doc.storage_path) as pdf_path:
+                result = await adapter.run(
+                    pdf_path=str(pdf_path),
+                    question=run.question,
+                    llm_provider_id=run.llm_provider,
+                    llm_model_id=run.llm_model,
+                    agent_run_item_id=item.id,
+                )
             item.status = "succeeded"
             item.markdown_report = result.markdown_report
             item.transactions = [t.model_dump() for t in result.transactions]

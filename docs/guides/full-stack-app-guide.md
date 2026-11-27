@@ -1,21 +1,23 @@
-# Full-Stack App — Step-by-Step Run & Test Guide
+# Full-Stack App — Setup, Run, and Use
 
-This guide walks through **setup, running, and testing** the full-stack v1 application under `backend/` + `frontend/` + `infra/`.
+Install, configure, run, and use BankAI (`backend/` + `frontend/` + `infra/`).
+
+The short version is in the [root README](../../README.md). This page is the full walkthrough.
 
 | Component | Path | Tech | Port |
 |-----------|------|------|------|
-| **Backend** | `backend/` | FastAPI async + SQLAlchemy 2.0 + Alembic | `8000` (internal; proxied via nginx in prod) |
-| **Worker** | `backend/app/worker/` | Celery (prefork) | — (no port) |
-| **Frontend** | `frontend/` | React 18 + Vite 5 + Tailwind | `5173` (dev only) |
-| **Nginx** | `frontend/nginx.conf` | Serves built SPA + proxies `/api/*` | `80` (prod only) |
+| **Backend** | `backend/` | FastAPI + SQLAlchemy 2.0 + Alembic | `8000` |
+| **Worker** | `backend/app/worker/` | Celery | — |
+| **Frontend (dev)** | `frontend/` | React 18 + Vite 5 + Tailwind | `5173` |
+| **Frontend (prod)** | `frontend/nginx.conf` | Nginx SPA + `/api` proxy | `80` |
 | **Postgres** | compose | 16-alpine | `5432` |
 | **Redis** | compose | 7-alpine | `6379` |
 | **Qdrant** | compose | v1.13.4 | `6333` |
+| **MinIO** | compose | S3-compatible uploads | `9000` (S3), `9001` (console) |
 
-**Design:** [docs/superpowers/specs/2026-07-25-full-stack-app-design.md](../superpowers/specs/2026-07-25-full-stack-app-design.md)
-**Plan:** [docs/superpowers/plans/2026-07-25-full-stack-app.md](../superpowers/plans/2026-07-25-full-stack-app.md)
-**Local LLMs + Grafana:** [local-llm-and-monitoring.md](local-llm-and-monitoring.md)
-**MCP stdio:** [mcp.md](mcp.md)
+**Local LLMs + Grafana:** [local-llm-and-monitoring.md](local-llm-and-monitoring.md)  
+**MCP stdio:** [mcp.md](mcp.md)  
+**Experimental harnesses:** [multi-harness-agents-guide.md](multi-harness-agents-guide.md)
 
 ---
 
@@ -23,140 +25,213 @@ This guide walks through **setup, running, and testing** the full-stack v1 appli
 
 ### Required
 
-- **Docker Engine** + **Docker Compose v2** (`docker compose` subcommand, not `docker-compose`)
-- **Node.js 20+** (for running the frontend dev server locally; optional if using prod profile only)
-- **Python 3.11+** (for running backend tests on the host; optional if testing inside the container)
-- Sample PDF: `data/samples/Dummy-Bank-Statement.pdf` (already in the repo; used for smoke testing)
+- **Docker Engine** + **Docker Compose v2** (`docker compose`, not `docker-compose`)
+- **Node.js 20+** if you run the Vite dev server (not needed for `--profile prod`)
+- **Python 3.11+** to generate `ADMIN_PASSWORD_HASH` or run host tests
+- Sample PDF: `data/samples/Dummy-Bank-Statement.pdf`
 
-### Optional — LLM provider
+### Optional — LLM
 
-The app uses **LiteLLM** under the hood. Choose one of:
+LiteLLM needs **one** reachable provider for CrewAI analysis:
 
-| Provider | What you need | Notes |
-|----------|---------------|-------|
-| **LM Studio** (local, free) | [LM Studio](https://lmstudio.ai/) running on `:1234` with a model loaded | Default in `llm_providers.yaml`; macOS/Windows use `host.docker.internal`; Linux see troubleshooting section |
-| **Ollama** (local, free) | [Ollama](https://ollama.com/) running with e.g. `ollama pull llama3.2` | |
-| **OpenRouter** (cloud, paid) | `OPENROUTER_API_KEY` from [openrouter.ai](https://openrouter.ai/) | |
-| **Google Gemini** (cloud, free tier) | `GOOGLE_API_KEY` from [aistudio.google.com](https://aistudio.google.com/) | |
-| **OpenAI** (cloud, paid) | `OPENAI_API_KEY` from [platform.openai.com](https://platform.openai.com/) | |
+| Provider | What you need |
+|----------|----------------|
+| **LM Studio** (local, free) | App running on `:1234` with a model loaded. Compose reaches it via `host.docker.internal`. |
+| **Ollama** (local, free) | e.g. `ollama pull llama3.2` |
+| **vLLM / SGLang / Strata** | See [local-llm-and-monitoring.md](local-llm-and-monitoring.md). Do **not** bind them to `:8000`. |
+| **OpenRouter / Gemini / OpenAI / Groq** | Set the matching `*_API_KEY` in `infra/.env` |
 
-For **CrewAI** to work, you must have at least one provider configured and reachable.
+Prefer **9B+** models and **16K–32K** context.
+
+### Optional — GPU
+
+Compose requests NVIDIA devices on `backend` and `worker` (PyTorch embeddings).
+
+- With a GPU: install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+- **Without a GPU:** comment out the `deploy.resources` blocks for `backend` and `worker` in `infra/docker-compose.yml`, or the services may not start.
 
 ---
 
 ## 2. Configuration
 
+Always copy the template **next to compose** so `docker compose` loads it:
+
 ```bash
-# 1. Copy the environment template
 cp infra/.env.example infra/.env
+```
 
-# 2. Generate a strong JWT secret
+### Secrets
+
+```bash
 python -c "import secrets; print(secrets.token_urlsafe(32))"
-# Paste the output into infra/.env → JWT_SECRET
+# paste into JWT_SECRET
 
-# 3. Generate admin password hash
 python -c "from passlib.context import CryptContext; print(CryptContext(schemes=['bcrypt']).hash('your-password'))"
-# Paste the output into infra/.env → ADMIN_PASSWORD_HASH
-
-# 4. Set admin email (or leave default admin@bankai.local)
-# infra/.env → ADMIN_EMAIL
-
-# 5. Set LLM provider keys in infra/.env
-# Uncomment/set at least one of: LM_STUDIO_API_KEY, OPENROUTER_API_KEY, GOOGLE_API_KEY, OPENAI_API_KEY
-
-# 6. Verify the env file has no blank required fields
-grep -E '^(JWT_SECRET|ADMIN_PASSWORD_HASH)=' infra/.env
+# paste into ADMIN_PASSWORD_HASH
 ```
 
-**File reference:** `infra/.env` is gitignored. `infra/.env.example` is the committed template with comments for every field. LLM provider catalog lives at `backend/config/llm_providers.yaml` — edit that file to add/remove providers and models; no migration needed.
-
----
-
-## 3. Service ports reference
-
-| Port | Service | When visible | Notes |
-|------|---------|-------------|-------|
-| `5432` | Postgres | Always (dev + prod) | `postgresql+asyncpg://postgres:5432/bankai` |
-| `6379` | Redis | Always | Celery broker + result backend |
-| `6333` | Qdrant | Always | Also serves dashboard UI at `http://localhost:6333/dashboard` |
-| `8000` | FastAPI | Always | Swagger at `http://localhost:8000/api/docs` |
-| `5173` | Vite dev server | Dev profile only | Hot Module Replacement; proxies `/api` to `http://backend:8000` |
-| `80` | Nginx | Prod profile only | Serves built SPA + reverse-proxies `/api/*` → `backend:8000` |
-
----
-
-## 4. Run — Dev profile (recommended for development)
-
-Dev profile runs all data services + the API with `--reload`, and you run the frontend separately with HMR.
+Without `passlib`:
 
 ```bash
-# Start all backend services
-cd infra && docker compose up -d
-
-# Wait for healthy — all three should be "ok"
-curl http://localhost:8000/api/health | python -m json.tool
-# Expected: {"status":"ok","db":"ok","redis":"ok","qdrant":"ok"}
-
-# Run the frontend (in a separate terminal)
-cd frontend && npm install && npm run dev
-# Open http://localhost:5173
+python -c "import bcrypt; print(bcrypt.hashpw(b'your-password', bcrypt.gensalt()).decode())"
 ```
 
-### What's running
+**Escape `$` as `$$` in `infra/.env`.** Compose interpolates `$VAR`. A bcrypt hash looks like `$2b$12$...`; write it as:
 
-```bash
-docker compose ps
-# Expected: postgres (healthy), redis (healthy), qdrant (healthy), backend (up), worker (up)
+```env
+ADMIN_EMAIL=admin@bankai.local
+ADMIN_PASSWORD_HASH=$$2b$$12$$abcdefghijklmnopqrstuv
+JWT_SECRET=...
+POSTGRES_PASSWORD=choose-a-password
 ```
 
-### Logs
+You log in with the **plain password** (`your-password`), not the hash.
 
-```bash
-docker compose logs -f api       # FastAPI logs (+ reload on code changes)
-docker compose logs -f worker    # Celery worker logs
-docker compose logs -f postgres  # DB query logs (if dev verbosity enabled)
+### LLM keys
+
+Keep `LM_STUDIO_API_KEY=lm-studio` for a local LM Studio server. Otherwise set `OPENROUTER_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY`, or `GROQ_API_KEY`.
+
+Model catalog: `backend/config/llm_providers.yaml` (no DB migration when you edit it).
+
+### Object storage (local MinIO is the default)
+
+Leave these as in `.env.example` for Compose:
+
+```env
+STORAGE_BACKEND=s3
+S3_ENDPOINT_URL=http://minio:9000
+S3_BUCKET=bankai-uploads
+S3_ACCESS_KEY=bankai
+S3_SECRET_KEY=bankai-minio-dev
+S3_FORCE_PATH_STYLE=true
 ```
 
-### Stop
+`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` must match the S3 access/secret keys.
+
+**Cloud S3 / R2:** keep `STORAGE_BACKEND=s3`, set `S3_BUCKET` and credentials, and:
+
+- AWS: empty `S3_ENDPOINT_URL`, `S3_FORCE_PATH_STYLE=false`
+- R2 / GCS S3-interop / remote MinIO: set `S3_ENDPOINT_URL`, usually `S3_FORCE_PATH_STYLE=true`
+
+Host pytest uses `STORAGE_BACKEND=local` (`data/uploads/`).
+
+### Check required fields
 
 ```bash
-docker compose down             # keep volumes (data persists)
-docker compose down -v          # wipe all volumes (PG + Qdrant data lost)
-```
-
-### Rebuild after code changes
-
-```bash
-docker compose up -d --build    # rebuilds the api.Dockerfile image
+grep -E '^(JWT_SECRET|ADMIN_PASSWORD_HASH|POSTGRES_PASSWORD)=' infra/.env
 ```
 
 ---
 
-## 5. Run — Prod profile
+## 3. Ports
 
-Prod profile builds the React SPA and serves everything through Nginx on `:80` (single origin, no CORS needed).
+| Port | Service | When | Notes |
+|------|---------|------|-------|
+| `5432` | Postgres | always | |
+| `6379` | Redis | always | Celery broker |
+| `6333` | Qdrant | always | UI at http://localhost:6333/dashboard |
+| `9000` | MinIO S3 | always | PDF objects |
+| `9001` | MinIO console | always | http://localhost:9001 |
+| `8000` | FastAPI | always | http://localhost:8000/api/docs |
+| `5173` | Vite | dev | proxies `/api` → `http://localhost:8000` |
+| `80` | Nginx | `--profile prod` | SPA + `/api` |
+| `3001` | Grafana | monitoring compose | optional |
+
+---
+
+## 4. Run — development
+
+From **`infra/`** (so `.env` is picked up):
 
 ```bash
-cd infra && docker compose --profile prod up -d --build
-# Open http://localhost:80
+cd infra
+docker compose up -d
+```
+
+Wait for storage as well as the databases:
+
+```bash
+curl -s http://localhost:8000/api/health | python -m json.tool
+# {"status":"ok","db":"ok","redis":"ok","qdrant":"ok","storage":"ok"}
+```
+
+Frontend (second terminal):
+
+```bash
+cd frontend
+npm install
+npm run dev
+# http://localhost:5173
+```
+
+### What should be up
+
+```bash
+cd infra && docker compose ps
+# postgres, redis, qdrant, minio: healthy
+# minio-init: exited 0
+# backend, worker: running
+```
+
+### Logs / stop / rebuild
+
+```bash
+cd infra
+docker compose logs -f backend
+docker compose logs -f worker
+docker compose logs -f minio
+
+docker compose down             # keep volumes
+docker compose down -v          # wipe Postgres, Qdrant, MinIO
+docker compose up -d --build    # rebuild the backend image
+```
+
+Optional live-reload of Python/skills: copy `infra/docker-compose.override.example.yml` to `infra/docker-compose.override.yml`.
+
+---
+
+## 5. Use the app
+
+1. Open http://localhost:5173 (or http://localhost on the prod profile).
+2. Sign in with `ADMIN_EMAIL` and your plain password.
+3. You land on **Batches**. Click **New analysis**.
+4. Drop PDFs (`.pdf` only, ≤ 50 MB). Re-uploading the same file shows a **deduped** badge.
+   You can also tick statements already stored for your user.
+5. Agent: **CrewAI** (Deep Agents / Hermes are listed as coming soon).
+6. Model: pick a provider that is **available**. Unavailable rows show the probe error.
+7. Question: a full-analysis prompt is pre-filled; edit if you want.
+8. Submit. You are sent to the batch detail page, which polls about every 2 seconds.
+9. When an item succeeds, expand it for the Markdown report and transactions.
+10. **Dashboard** aggregates credits/debits from stored transactions (year / quarter).
+11. **GPU monitor** (nav) opens Grafana on `:3001` if that stack is running.
+
+If you sit idle past **15 minutes**, the JWT expires and the UI returns to `/login`.
+
+---
+
+## 6. Run — prod profile
+
+Builds the SPA and serves it through Nginx on `:80` (no CORS).
+
+```bash
+cd infra
+DOCKER_BUILDKIT=1 docker compose --profile prod up -d --build
+# http://localhost
 ```
 
 ```bash
 docker compose --profile prod ps
-# Expected: same services + web (running)
-```
-
-```bash
+# same data services + frontend (Nginx)
 docker compose --profile prod down
 ```
 
 ---
 
-## 6. Step-by-step HTTP smoke test
+## 7. HTTP smoke test
 
-Use these `curl` commands to verify every endpoint manually.
+Run these from the **repo root** (so the sample PDF path works). Stack must be up.
 
-### 6.1 Login and get token
+### 7.1 Login
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/login \
@@ -166,48 +241,47 @@ TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/login \
 echo "Token: ${TOKEN:0:20}..."
 ```
 
-If this returns empty, check your `ADMIN_EMAIL` and password match the hash in `infra/.env`.
+Empty token → email/password do not match `infra/.env` (or the hash was not `$$`-escaped and Compose stripped it).
 
-### 6.2 Verify token
+### 7.2 Who am I
 
 ```bash
 curl -s http://localhost:8000/api/auth/me \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-# Expected: {"id":"<uuid>","email":"admin@bankai.local","is_admin":true}
+# {"id":"<uuid>","email":"admin@bankai.local","is_admin":true}
 ```
 
-### 6.3 List LLM models
+### 7.3 LLM catalog
 
 ```bash
-curl -s http://localhost:8000/api/llm-models | python -m json.tool | head -30
-# Shows providers with available/unavailable flags
+curl -s http://localhost:8000/api/llm-models | python -m json.tool | head -40
 ```
 
-### 6.4 Upload a PDF
+### 7.4 Upload a PDF
 
 ```bash
 DOC_RESP=$(curl -s -X POST http://localhost:8000/api/documents \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@../data/samples/Dummy-Bank-Statement.pdf")
+  -F "file=@data/samples/Dummy-Bank-Statement.pdf")
 echo "$DOC_RESP" | python -m json.tool
-# Save the document ID
 DOC_ID=$(echo "$DOC_RESP" | python -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
 
-Upload the same PDF again — response will include `"deduplicated":true` and return the existing document row.
+Upload the same file again → `"deduplicated": true` and the same id. Object storage is not written a second time.
 
-### 6.5 Upload rejects non-PDF
+### 7.5 Non-PDF is rejected
 
 ```bash
-curl -s -X POST http://localhost:8000/api/documents \
+curl -s -o /tmp/bankai-upload.json -w "%{http_code}" -X POST http://localhost:8000/api/documents \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@/etc/hosts;filename=test.txt" | python -m json.tool
-# Expected: 422 {"error":{"code":"VALIDATION_ERROR","message":"Only PDF files accepted"}}
+  -F "file=@/etc/hosts;filename=test.txt"
+# 422
+# {"error":{"code":"VALIDATION","message":"Only PDF files are accepted"}}
 ```
 
-### 6.6 Create an agent run (batch)
+### 7.6 Start an analysis
 
-Pick a working provider + model from step 6.3. Example with LM Studio:
+Use a **available** provider/model from 7.3:
 
 ```bash
 RUN_RESP=$(curl -s -X POST http://localhost:8000/api/agent-runs \
@@ -218,50 +292,36 @@ echo "$RUN_RESP" | python -m json.tool
 RUN_ID=$(echo "$RUN_RESP" | python -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
 
-### 6.7 Poll batch status
+### 7.7 Poll the batch
 
 ```bash
 curl -s http://localhost:8000/api/agent-runs/$RUN_ID \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-# Status transitions: pending → running → succeeded | partial | failed
-# When succeeded: markdown_report + transactions populated
+# pending → running → succeeded | partial | failed
 ```
 
-Repeat every ~2s until terminal status. (The frontend does this automatically via `useBatchPolling`.)
-
-### 6.8 List all batches
+### 7.8 List / retry / delete
 
 ```bash
 curl -s "http://localhost:8000/api/agent-runs?limit=5" \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-```
 
-### 6.9 Retry failed items (if any)
-
-```bash
 curl -s -X POST "http://localhost:8000/api/agent-runs/$RUN_ID/retry" \
   -H "Authorization: Bearer $TOKEN" | python -m json.tool
-# 202 {"retried_item_ids":[...]}
-# Or 422 if no failed items
-```
+# 202 {"retried_item_ids":[...]}  or 422 if nothing failed
 
-### 6.10 Soft-delete batch
-
-```bash
 curl -s -X DELETE http://localhost:8000/api/agent-runs/$RUN_ID \
-  -H "Authorization: Bearer $TOKEN" -w "%{http_code}"
-# Expected: 204
-```
+  -H "Authorization: Bearer $TOKEN" -w "%{http_code}\n"
+# 204
 
-### 6.11 Soft-delete document
-
-```bash
 curl -s -X DELETE http://localhost:8000/api/documents/$DOC_ID \
-  -H "Authorization: Bearer $TOKEN" -w "%{http_code}"
-# Expected: 204 (unless referenced by a running item → 409)
+  -H "Authorization: Bearer $TOKEN" -w "%{http_code}\n"
+# 204, or 409 if a run item is still pending/running
 ```
 
-### 6.12 Health check (no auth needed)
+Soft-delete does **not** remove the object from MinIO/S3.
+
+### 7.9 Health
 
 ```bash
 curl -s http://localhost:8000/api/health | python -m json.tool
@@ -269,229 +329,179 @@ curl -s http://localhost:8000/api/health | python -m json.tool
 
 ---
 
-## 7. Testing — Backend (pytest)
+## 8. Object storage details
 
-### How tests are structured
+- Browser → API multipart → `PutObject` (or local disk). No presigned browser uploads.
+- Object key: `uploads/<yyyy>/<mm>/<uuid>.pdf`
+- Worker copies the object to a temp file (CrewAI/PyMuPDF need a path), then deletes the temp file.
+- Download: `GET /api/documents/{id}/content` streams through the API (auth required).
+- MinIO console: http://localhost:9001 with `S3_ACCESS_KEY` / `S3_SECRET_KEY`.
 
-Tests live at `backend/app/tests/`. The conftest mocks `crewai`, `litellm`, `instructor`, and `langchain_*` modules so **most tests run without a real LLM, Qdrant, or Postgres** — only the adapter contract, API validation rules, registry logic, and worker state machine are verified.
+AWS puts use SSE-S3 (`AES256`). The cloud bucket is **not** auto-created — create it first. MinIO buckets are created by `minio-init` (and again by the API if the endpoint is set).
 
-### Env vars for tests
+---
 
-Setting the test requires only a subset of production env vars:
+## 9. Testing — backend
+
+`backend/app/tests/conftest.py` mocks `crewai`, `litellm`, `instructor`, and `langchain_*`. Most tests need no Postgres, Qdrant, or LLM. `STORAGE_BACKEND` defaults to `local`.
 
 ```bash
 export POSTGRES_USER=test POSTGRES_PASSWORD=test POSTGRES_HOST=localhost
-export JWT_SECRET=test-secret ADMIN_EMAIL=admin@test.com ADMIN_PASSWORD_HASH='$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW'
-# The hash above is bcrypt('password') — safe for test-only use
+export JWT_SECRET=test-secret ADMIN_EMAIL=admin@test.com
+export ADMIN_PASSWORD_HASH='$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW'
+# hash of "password" — test only
 ```
 
-### Run from host
-
 ```bash
-cd backend && pip install -e ".[dev]"
+# inside the container
+cd infra
+docker compose exec backend python -m pytest app/tests/ -v
+
+# on the host (venv with backend/requirements.txt)
+cd backend
 python -m pytest app/tests/ -v
 ```
 
-### Run inside the container
+| File | What it covers |
+|------|----------------|
+| `test_api_auth.py` | Login 401, `/me` shape |
+| `test_api_documents.py` | Non-PDF / auth / size helper |
+| `test_storage.py` | Local + S3 (moto) put/get/stream/dedup keys |
+| `test_api_agent_runs.py` | Empty ids, unknown agent |
+| `test_api_llm.py` | `/llm-models` providers |
+| `test_crewai_adapter.py` | Adapter contract with mocked Crew |
+| `test_worker_task.py` | pending → running → succeeded/failed/partial |
 
-```bash
-docker compose exec backend python -m pytest app/tests/ -v
-```
-
-### Run a single test file
-
-```bash
-python -m pytest app/tests/test_api_agent_runs.py -v
-```
-
-### Test file reference
-
-| File | What it tests | Needs Postgres? |
-|------|---------------|-----------------|
-| `test_api_auth.py` | Login 401 on bad creds, me endpoint shape | Some tests |
-| `test_api_documents.py` | Upload rejects non-PDF, requires auth | No |
-| `test_api_agent_runs.py` | Rejects empty doc_ids, unknown agent | No |
-| `test_api_llm.py` | `/llm-models` returns providers | No |
-| `test_crewai_adapter.py` | Adapter `run()` returns AgentResult with mocked Crew + mocked extractor | No |
-| `test_worker_task.py` | Runner status transitions (pending→running→succeeded/failed), run status machine | No (eager Celery + mock adapter) |
+There is no `.[dev]` extra on `backend/pyproject.toml` — install `backend/requirements.txt`.
 
 ---
 
-## 8. Testing — Frontend (vitest)
+## 10. Testing — frontend
 
 ```bash
-cd frontend && npm install
-```
-
-### Run all tests (one-shot)
-
-```bash
-npm run test
-```
-
-### Watch mode (re-run on changes)
-
-```bash
+cd frontend
+npm install
+npm test              # vitest once
 npm run test:watch
-```
-
-### Lint
-
-```bash
 npm run lint
-```
-
-### Verify production build
-
-```bash
 npm run build
 ```
 
-### Test file reference
-
-| File | What it tests |
-|------|---------------|
-| `src/__tests__/AgentDropdown.test.tsx` | Renders 3 options; only crewai enabled, others disabled |
-| `src/__tests__/ModelDropdown.test.tsx` | Renders grouped dropdown with mocked `useLLMModels`; disabled provider shown with reason |
-| `src/__tests__/BatchItemCard.test.tsx` | Renders pending/running/succeeded/failed variants; expand toggles; retry callback |
-| `src/__tests__/useBatchPolling.test.ts` | Hook exists and is a function (structural; full behavior test requires React Query provider) |
+| File | What it covers |
+|------|----------------|
+| `src/__tests__/AgentDropdown.test.tsx` | CrewAI enabled; others disabled |
+| `src/__tests__/ModelDropdown.test.tsx` | Grouped models; unavailable reason |
+| `src/__tests__/BatchItemCard.test.tsx` | Status variants, retry |
+| `src/__tests__/useBatchPolling.test.ts` | Hook is a function |
 
 ---
 
-## 9. Troubleshooting
+## 11. Troubleshooting
 
-### Container won't start — missing ADMIN_EMAIL or ADMIN_PASSWORD_HASH
-
-The FastAPI lifespan asserts these env vars are set and not empty. Check:
+### `ADMIN_EMAIL and ADMIN_PASSWORD_HASH must be set`
 
 ```bash
-docker compose logs api | tail -20
-# Look for: "ADMIN_EMAIL and ADMIN_PASSWORD_HASH must be set"
+cd infra
+docker compose logs backend | tail -30
 ```
 
-Fix: confirm `infra/.env` has values for both. If you changed the env file, restart:
+Fix `infra/.env`, remember `$$` on the hash, then `docker compose down && docker compose up -d`.
+
+Admin user is **seeded on first migration**. Changing the hash later does not update an existing row — wipe volumes (`docker compose down -v`) or update `users.password_hash` in Postgres.
+
+### LM Studio unreachable from the container
+
+`llm_providers.yaml` uses `http://host.docker.internal:1234/v1`. Compose already sets `extra_hosts: host.docker.internal:host-gateway` on `backend` and `worker`. Confirm LM Studio is listening on `0.0.0.0:1234`, not only localhost.
+
+### `storage: down` on `/api/health`
 
 ```bash
-docker compose down && docker compose up -d
+cd infra
+docker compose ps minio
+docker compose logs minio-init
 ```
 
-### LM Studio (local LLM) unreachable from container
+MinIO must be healthy; `S3_ACCESS_KEY` must match `MINIO_ROOT_USER`.
 
-The default `llm_providers.yaml` uses `http://host.docker.internal:1234/v1` for LM Studio.
+### Frontend (Vite) cannot reach the API
 
-- **macOS / Windows:** Docker Desktop provides `host.docker.internal` automatically.
-- **Linux:** Requires Docker 20.10+. If it doesn't resolve, add to `infra/docker-compose.yml`:
-
-```yaml
-services:
-  api:
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-  worker:
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-```
-
-### Port conflicts
-
-Ports already in use on the host:
-
-| Conflict | Fix |
-|----------|-----|
-| `5432` (postgres) | `export POSTGRES_PORT=5433` in `.env`, or stop the host postgres |
-| `6333` (qdrant) | Stop host Qdrant or remap in `docker-compose.override.yml` |
-| `8000` (fastapi) | Stop host process or remap |
-| `5173` (vite) | Change in `frontend/vite.config.ts` |
-| `80` (nginx) | Requires root or remap in compose |
-
-### Migrations not applied
-
-The API container runs `alembic upgrade head` on startup. If it was skipped or the DB was recreated:
+Vite proxies `/api` to **http://localhost:8000**. Check:
 
 ```bash
+curl -s http://localhost:8000/api/health
+cd infra && docker compose ps backend
+```
+
+### Port already in use
+
+| Port | Typical fix |
+|------|-------------|
+| `5432` | Stop host Postgres, or remap in an override file |
+| `6333` | Stop host Qdrant |
+| `8000` | Stop the other process (do not put vLLM here) |
+| `9000` / `9001` | Stop another MinIO |
+| `5173` | Change `server.port` in `frontend/vite.config.ts` |
+| `80` | Remap Nginx or run without `--profile prod` |
+
+### Worker stuck on `pending`
+
+```bash
+cd infra
+docker compose logs worker | tail -30
+# "celery@… ready" is good
+# "Cannot connect to redis://redis:6379/0" → wait for Redis healthy
+```
+
+No LLM configured → items go `failed` with an inference error, not `pending`.
+
+### GPU / Compose fails on `deploy.resources`
+
+Comment out both `deploy:` blocks in `infra/docker-compose.yml` if you have no NVIDIA runtime.
+
+### Migrations
+
+Startup runs `alembic upgrade head`. To retry:
+
+```bash
+cd infra
+docker compose exec backend alembic -c alembic.ini current
 docker compose exec backend alembic -c alembic.ini upgrade head
 ```
 
-To check current migration state:
-
-```bash
-docker compose exec backend alembic -c alembic.ini current
-```
-
-### Frontend can't reach API in dev
-
-The Vite dev server proxies `/api` to `http://backend:8000`. Verify:
-
-```bash
-docker compose ps api      # must show "running" (not "starting" or "restarting")
-curl http://localhost:8000/api/health  # must return ok
-```
-
-If the Vite proxy fails, check `frontend/vite.config.ts` — `proxy: { "/api": "http://backend:8000" }`.
-
-### Qdrant data persists across restarts
-
-The named volume `qdrant_data` survives `docker compose down`. To wipe Qdrant:
-
-```bash
-docker compose down -v   # wipes all volumes: pgdata + qdrant_data
-```
-
-### Worker tasks stuck in "pending"
-
-Check the worker is running and connected:
-
-```bash
-docker compose logs worker | tail -20
-# Look for: "celery@<id> ready"
-# Errors: "consumer: Cannot connect to redis://redis:6379/0" → redis not healthy yet
-```
-
 ---
 
-## 10. Cheat sheet
+## 12. Cheat sheet
 
 ```bash
-# --- Docker Compose ---
-docker compose ps                          # service status
-docker compose logs -f api                 # API logs (follow)
-docker compose logs -f worker              # worker logs (follow)
-docker compose logs -f api | grep -i error # filter errors
-docker compose restart api                 # restart API (picks up code changes if mounted)
-docker compose down                        # stop + remove containers (keep volumes)
-docker compose down -v                     # stop + remove containers + wipe volumes
-docker compose up -d --build               # rebuild image + start
+# --- Compose (from infra/) ---
+docker compose ps
+docker compose logs -f backend
+docker compose logs -f worker
+docker compose restart backend
+docker compose down
+docker compose down -v
+docker compose up -d --build
 
 # --- Alembic ---
-docker compose exec backend alembic -c alembic.ini current          # show current DB revision
-docker compose exec backend alembic -c alembic.ini upgrade head     # apply all migrations
-docker compose exec backend alembic -c alembic.ini downgrade -1     # rollback one revision
+docker compose exec backend alembic -c alembic.ini current
+docker compose exec backend alembic -c alembic.ini upgrade head
 
-# --- Backend tests ---
-docker compose exec backend python -m pytest app/tests/ -v              # all tests
-docker compose exec backend python -m pytest app/tests/ -v -k "auth"    # filter by name
-cd backend && python -m pytest app/tests/ -v                            # run on host
+# --- Tests ---
+docker compose exec backend python -m pytest app/tests/ -v
+cd frontend && npm test
 
-# --- Frontend ---
-cd frontend && npm run dev           # Vite HMR on :5173
-cd frontend && npm run test          # vitest one-shot
-cd frontend && npm run test:watch    # vitest watch
-cd frontend && npm run build         # production build check
-cd frontend && npm run lint          # ESLint
-
-# --- Service health ---
+# --- Health / docs ---
 curl -s http://localhost:8000/api/health | python -m json.tool
-curl -s http://localhost:8000/api/docs   # Swagger UI URL (open in browser)
+# Swagger: http://localhost:8000/api/docs
+# MinIO:  http://localhost:9001
 ```
 
 ---
 
-## 11. References
+## 13. References
 
-- **Full-stack app design spec:** [docs/superpowers/specs/2026-07-25-full-stack-app-design.md](../superpowers/specs/2026-07-25-full-stack-app-design.md)
-- **Full-stack app implementation plan:** [docs/superpowers/plans/2026-07-25-full-stack-app.md](../superpowers/plans/2026-07-25-full-stack-app.md)
-- **Multi-harness agents guide:** [docs/guides/multi-harness-agents-guide.md](./multi-harness-agents-guide.md) — using the experiment harnesses (Deep Agents, CrewAI notebook, Hermes)
-- **Multi-harness agents design:** [docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../superpowers/specs/2026-07-20-multi-harness-agents-design.md)
-- **Root README roadmap:** [README.md](../../README.md#roadmap)
-- **Local LLMs (vLLM / SGLang / Strata) + Grafana:** [local-llm-and-monitoring.md](./local-llm-and-monitoring.md)
-- **MCP stdio server:** [mcp.md](./mcp.md)
+- [docs/README.md](../README.md) — guide index
+- [Root README](../../README.md)
+- [Local LLMs + Grafana](local-llm-and-monitoring.md)
+- [MCP stdio](mcp.md)
+- [Multi-harness agents](multi-harness-agents-guide.md)

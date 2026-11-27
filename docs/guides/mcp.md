@@ -2,6 +2,8 @@
 
 The MCP server is a **local stdio** process. It does not open a port. It forwards tools to the running BankAI HTTP API.
 
+Run the API first: [full-stack-app-guide.md](full-stack-app-guide.md).
+
 ## Prerequisites
 
 1. BankAI API on `http://localhost:8000` (`cd infra && docker compose up -d`).

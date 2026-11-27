@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
     GRAFANA_URL: str = "http://localhost:3001"
     UPLOAD_ROOT: Path = Path(__file__).resolve().parent.parent.parent.parent / "data" / "uploads"
+    STORAGE_BACKEND: str = "local"
+    S3_ENDPOINT_URL: str = ""
+    S3_BUCKET: str = "bankai-uploads"
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
+    S3_REGION: str = "us-east-1"
+    S3_FORCE_PATH_STYLE: bool = True
+    MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 settings = Settings()

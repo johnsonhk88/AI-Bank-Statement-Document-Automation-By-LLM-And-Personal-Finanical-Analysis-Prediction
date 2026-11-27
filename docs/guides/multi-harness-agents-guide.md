@@ -1,6 +1,8 @@
 # Multi-Harness Agents — Step-by-Step Use & Test Guide
 
-This guide walks through **setup, use, and testing** of the parallel agent harnesses under `agents/`.
+This guide is for the **experimental** CLI/notebook harnesses under `agents/`. To run the FastAPI + React product, use [full-stack-app-guide.md](full-stack-app-guide.md) instead.
+
+This page walks through **setup, use, and testing** of the parallel agent harnesses under `agents/`.
 
 | Harness | Path | Best for | LLM required? |
 |---------|------|----------|----------------|
@@ -8,8 +10,7 @@ This guide walks through **setup, use, and testing** of the parallel agent harne
 | **CrewAI** | `notebooks/` + `agents/crewai/` | Existing notebook baseline | Yes (LM Studio / Ollama / cloud) |
 | **Hermes** | `agents/hermes/` | Sandboxed CLI agent (Docker) | Yes (via Hermes providers) |
 
-**Shared inputs:** repo `data/` (sample PDFs).  
-**Design:** [docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../superpowers/specs/2026-07-20-multi-harness-agents-design.md)
+**Shared inputs:** repo `data/` (sample PDFs).
 
 ---
 
@@ -386,6 +387,4 @@ Canonical skills live in repo-root `skills/`. Each harness has a **generated cop
 | Deep Agents | [agents/deep-agents/README.md](../../agents/deep-agents/README.md) |
 | Hermes | [agents/hermes/README.md](../../agents/hermes/README.md) |
 | CrewAI snapshot | [agents/crewai/README.md](../../agents/crewai/README.md) |
-| Design spec | [docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../superpowers/specs/2026-07-20-multi-harness-agents-design.md) |
-| Implementation plan | [docs/superpowers/plans/2026-07-20-multi-harness-agents.md](../superpowers/plans/2026-07-20-multi-harness-agents.md) |
 | Root README | [README.md](../../README.md) |

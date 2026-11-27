@@ -1,16 +1,31 @@
-import datetime, os
+import datetime
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.core.hashing import sha256_file
-from app.core.storage import save_upload
+
 from app.config import settings
+from app.core.hashing import sha256_bytes
+from app.core.storage import ObjectNotFound, get_store, make_object_key, read_upload_bytes
 from app.deps import get_db, get_current_user
 from app.models import Document, AgentRunItem, User
 from app.schemas.document import DocumentOut, DocumentListResponse
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+
+def _to_out(doc: Document, *, deduplicated: bool) -> DocumentOut:
+    return DocumentOut(
+        id=str(doc.id),
+        original_filename=doc.original_filename,
+        mime_type=doc.mime_type,
+        size_bytes=doc.size_bytes,
+        page_count=doc.page_count,
+        deduplicated=deduplicated,
+        created_at=doc.created_at,
+    )
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
@@ -22,47 +37,46 @@ async def upload_document(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(422, detail={"error": {"code": "VALIDATION", "message": "Only PDF files are accepted"}})
 
-    storage_path = save_upload(file, current_user.id)
-    full_path = settings.UPLOAD_ROOT.parent / storage_path
-    sha256 = sha256_file(str(full_path))
-    size_bytes = full_path.stat().st_size
+    try:
+        data = read_upload_bytes(file.file, settings.MAX_UPLOAD_BYTES)
+    except ValueError:
+        raise HTTPException(
+            413,
+            detail={
+                "error": {
+                    "code": "PAYLOAD_TOO_LARGE",
+                    "message": f"File exceeds {settings.MAX_UPLOAD_BYTES} bytes",
+                }
+            },
+        )
 
+    if not data:
+        raise HTTPException(422, detail={"error": {"code": "VALIDATION", "message": "Empty file"}})
+
+    sha256 = sha256_bytes(data)
     existing = await db.execute(
         select(Document).where(Document.content_sha256 == sha256, Document.deleted_at.is_(None))
     )
     dup = existing.scalar_one_or_none()
     if dup:
-        os.remove(str(full_path))
-        return DocumentOut(
-            id=str(dup.id),
-            original_filename=dup.original_filename,
-            mime_type=dup.mime_type,
-            size_bytes=dup.size_bytes,
-            page_count=dup.page_count,
-            deduplicated=True,
-            created_at=dup.created_at,
-        )
+        return _to_out(dup, deduplicated=True)
+
+    storage_path = make_object_key()
+    mime = file.content_type or "application/pdf"
+    get_store().put(storage_path, data, content_type=mime)
 
     doc = Document(
         owner_id=current_user.id,
         original_filename=file.filename,
         storage_path=storage_path,
         content_sha256=sha256,
-        mime_type=file.content_type or "application/pdf",
-        size_bytes=size_bytes,
+        mime_type=mime,
+        size_bytes=len(data),
     )
     db.add(doc)
     await db.commit()
     await db.refresh(doc)
-    return DocumentOut(
-        id=str(doc.id),
-        original_filename=doc.original_filename,
-        mime_type=doc.mime_type,
-        size_bytes=doc.size_bytes,
-        page_count=doc.page_count,
-        deduplicated=False,
-        created_at=doc.created_at,
-    )
+    return _to_out(doc, deduplicated=False)
 
 
 @router.get("", response_model=DocumentListResponse)
@@ -80,18 +94,7 @@ async def list_documents(
         select(Document).where(*where).order_by(Document.created_at.desc()).offset(offset).limit(limit)
     )
     rows = result.scalars().all()
-    items = [
-        DocumentOut(
-            id=str(r.id),
-            original_filename=r.original_filename,
-            mime_type=r.mime_type,
-            size_bytes=r.size_bytes,
-            page_count=r.page_count,
-            deduplicated=False,
-            created_at=r.created_at,
-        )
-        for r in rows
-    ]
+    items = [_to_out(r, deduplicated=False) for r in rows]
     return DocumentListResponse(items=items, total=total)
 
 
@@ -107,15 +110,7 @@ async def get_document(
     doc = result.scalar_one_or_none()
     if not doc:
         raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "Document not found"}})
-    return DocumentOut(
-        id=str(doc.id),
-        original_filename=doc.original_filename,
-        mime_type=doc.mime_type,
-        size_bytes=doc.size_bytes,
-        page_count=doc.page_count,
-        deduplicated=False,
-        created_at=doc.created_at,
-    )
+    return _to_out(doc, deduplicated=False)
 
 
 @router.get("/{id}/content")
@@ -130,10 +125,16 @@ async def get_document_content(
     doc = result.scalar_one_or_none()
     if not doc:
         raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "Document not found"}})
-    full_path = settings.UPLOAD_ROOT.parent / doc.storage_path
-    if not full_path.exists():
-        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found on disk"}})
-    return FileResponse(str(full_path), media_type=doc.mime_type, filename=doc.original_filename)
+    try:
+        stream = get_store().iter_stream(doc.storage_path)
+    except ObjectNotFound:
+        raise HTTPException(404, detail={"error": {"code": "NOT_FOUND", "message": "File not found in storage"}})
+    filename = quote(doc.original_filename or "document.pdf")
+    return StreamingResponse(
+        stream,
+        media_type=doc.mime_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
 
 
 @router.delete("/{id}", status_code=204)

@@ -52,7 +52,7 @@ If Strata uses `API_KEY`, copy it into `infra/.env` as `STRATA_API_KEY`.
 
 ## 2. Use it in BankAI
 
-1. Start BankAI (`cd infra && docker compose up -d`, then `cd frontend && npm run dev`).
+1. Start BankAI (`cd infra && docker compose up -d`, then from the repo root `cd frontend && npm run dev`). Open http://localhost:5173.
 2. Open **New analysis**.
 3. The **Model** dropdown lists local engines. Unavailable ones show the probe error.
 4. When vLLM/SGLang/Strata is up, model IDs refresh from `/v1/models` (every 15s).

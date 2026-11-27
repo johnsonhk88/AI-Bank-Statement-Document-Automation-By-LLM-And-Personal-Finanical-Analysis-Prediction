@@ -59,6 +59,15 @@ def _build_mocks():
     return item_id, mock_item, mock_run, mock_doc, mock_adapter
 
 
+def _mock_store():
+    mock_store = MagicMock()
+    mock_cm = MagicMock()
+    mock_cm.__enter__.return_value = "/tmp/test.pdf"
+    mock_cm.__exit__.return_value = False
+    mock_store.as_local_path.return_value = mock_cm
+    return mock_store
+
+
 def _make_session_mock(*execute_results):
     mock_session = MagicMock()
     mock_session.execute = AsyncMock(side_effect=list(execute_results))
@@ -66,11 +75,13 @@ def _make_session_mock(*execute_results):
     return mock_session
 
 
+@patch("app.worker.runner.get_store")
 @patch("app.worker.runner.agent_registry")
 @patch("app.worker.runner.AsyncSessionLocal")
-def test_run_item_sets_status_succeeded(mock_session_cls, mock_registry):
+def test_run_item_sets_status_succeeded(mock_session_cls, mock_registry, mock_get_store):
     item_id, mock_item, mock_run, mock_doc, mock_adapter = _build_mocks()
     mock_registry.get.return_value = mock_adapter
+    mock_get_store.return_value = _mock_store()
 
     mock_session = _make_session_mock(
         _mock_scalar_result(mock_item),
@@ -96,12 +107,15 @@ def test_run_item_sets_status_succeeded(mock_session_cls, mock_registry):
     assert mock_item.started_at is not None
     assert mock_run.status == "succeeded"
     assert mock_session.commit.await_count == 3
+    mock_get_store.return_value.as_local_path.assert_called_once_with(mock_doc.storage_path)
 
 
+@patch("app.worker.runner.get_store")
 @patch("app.worker.runner.agent_registry")
 @patch("app.worker.runner.AsyncSessionLocal")
-def test_run_item_sets_status_failed_on_exception(mock_session_cls, mock_registry):
+def test_run_item_sets_status_failed_on_exception(mock_session_cls, mock_registry, mock_get_store):
     item_id, mock_item, mock_run, mock_doc, _ = _build_mocks()
+    mock_get_store.return_value = _mock_store()
 
     mock_adapter = AsyncMock()
     mock_adapter.run.side_effect = RuntimeError("LLM inference timeout after 60s")
@@ -133,11 +147,13 @@ def test_run_item_sets_status_failed_on_exception(mock_session_cls, mock_registr
     assert mock_session.commit.await_count == 3
 
 
+@patch("app.worker.runner.get_store")
 @patch("app.worker.runner.agent_registry")
 @patch("app.worker.runner.AsyncSessionLocal")
-def test_refresh_run_status_partial_when_mixed(mock_session_cls, mock_registry):
+def test_refresh_run_status_partial_when_mixed(mock_session_cls, mock_registry, mock_get_store):
     item_id, mock_item, mock_run, mock_doc, mock_adapter = _build_mocks()
     mock_registry.get.return_value = mock_adapter
+    mock_get_store.return_value = _mock_store()
 
     second_item = MagicMock()
     second_item.status = "failed"

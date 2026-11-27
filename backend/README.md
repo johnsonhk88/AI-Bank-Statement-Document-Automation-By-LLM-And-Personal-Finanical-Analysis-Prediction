@@ -2,4 +2,4 @@
 
 FastAPI service for bank statement document automation. HTTP routes stay under `/api/*`.
 
-See [spec](../../docs/superpowers/specs/2026-07-25-full-stack-app-design.md) for architecture details.
+See [docs/guides/full-stack-app-guide.md](../../docs/guides/full-stack-app-guide.md) for setup, run, and test details.
