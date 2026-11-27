@@ -38,12 +38,37 @@ services:
       timeout: 5s
       retries: 5
 
+  rustfs:
+    image: rustfs/rustfs:latest
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-bankai}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-bankai-s3-change-me}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - rustfs_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || grep -q ':2328' /proc/net/tcp"]
+      interval: 5s
+      timeout: 5s
+      retries: 8
+
   backend:
     build:
       context: ..
       dockerfile: infra/backend.Dockerfile
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
+        INSTALL_OCR: ${INSTALL_OCR:-0}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,14 +76,9 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    environment:
+      rustfs:
+        condition: service_healthy
+    environment: &backend_env
       APP_ENV: ${APP_ENV:-dev}
       POSTGRES_USER: ${POSTGRES_USER:-bankai}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bankai}
@@ -69,9 +89,10 @@ services:
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      JWT_TTL_MINUTES: ${JWT_TTL_MINUTES:-480}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@bankai.local}
-      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
       LM_STUDIO_API_KEY: ${LM_STUDIO_API_KEY:-lm-studio}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
@@ -81,18 +102,36 @@ services:
       SGLANG_API_KEY: ${SGLANG_API_KEY:-}
       STRATA_API_KEY: ${STRATA_API_KEY:-}
       GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3001}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://rustfs:9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-bankai}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-bankai-s3-change-me}
+      S3_BUCKET: ${S3_BUCKET:-bankai-statements}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
+      YOLO_WEIGHTS: ${YOLO_WEIGHTS:-}
+      ENABLE_OCR: ${ENABLE_OCR:-true}
     ports:
       - "8000:8000"
     command: >
       sh -c "cd /app/backend && alembic -c alembic.ini upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+             if [ \"$$APP_ENV\" = prod ]; then
+               uvicorn app.main:app --host 0.0.0.0 --port 8000;
+             else
+               uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload;
+             fi"
 
   worker:
     build:
       context: ..
       dockerfile: infra/backend.Dockerfile
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
+        INSTALL_OCR: ${INSTALL_OCR:-0}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,35 +139,9 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    environment:
-      APP_ENV: ${APP_ENV:-dev}
-      POSTGRES_USER: ${POSTGRES_USER:-bankai}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bankai}
-      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
-      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_DB: ${POSTGRES_DB:-bankai}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
-      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@bankai.local}
-      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
-      LM_STUDIO_API_KEY: ${LM_STUDIO_API_KEY:-lm-studio}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      VLLM_API_KEY: ${VLLM_API_KEY:-}
-      SGLANG_API_KEY: ${SGLANG_API_KEY:-}
-      STRATA_API_KEY: ${STRATA_API_KEY:-}
+      rustfs:
+        condition: service_healthy
+    environment: *backend_env
     command: >
       sh -c "cd /app/backend && celery -A app.worker.celery_app worker --loglevel=info --concurrency=2"
 
@@ -146,3 +159,4 @@ services:
 volumes:
   pgdata:
   qdrant_data:
+  rustfs_data:

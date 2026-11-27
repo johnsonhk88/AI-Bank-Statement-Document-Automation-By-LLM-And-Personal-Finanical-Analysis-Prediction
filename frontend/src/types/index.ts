@@ -44,6 +44,13 @@ export interface Transaction {
   debit: number | null;
   balance: number | null;
   currency: string;
+  category?: string;
+}
+
+export interface StageEvent {
+  name: string;
+  status: string;
+  detail?: string;
 }
 
 export interface AgentRunItemOut {
@@ -53,6 +60,11 @@ export interface AgentRunItemOut {
   error: string | null;
   markdown_report: string | null;
   transactions: Transaction[] | null;
+  stages?: StageEvent[] | null;
+  statement_id?: string | null;
+  tx_count?: number | null;
+  total_credits?: number | null;
+  total_debits?: number | null;
   started_at: string | null;
   finished_at: string | null;
 }

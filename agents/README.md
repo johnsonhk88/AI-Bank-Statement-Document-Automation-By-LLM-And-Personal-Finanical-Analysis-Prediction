@@ -1,6 +1,8 @@
-# Agent harnesses
+# Agent harnesses (experiments)
 
-Parallel agent frameworks for bank-statement automation. Shared inputs: repo `data/`.
+The **live API** selects Pipeline, CrewAI, or Deep Agents via `backend/app/agents/` — see [getting-started.md](../docs/guides/getting-started.md).
+
+This folder is **offline experiment copies** of those harnesses. Shared inputs: repo `data/`.
 
 Canonical skills live in repo-root [`skills/`](../skills/). Each harness keeps a **copy** under `skills/`. After editing the canonical tree:
 
@@ -59,4 +61,4 @@ Edit **only** [`skills/`](../skills/) at the repo root. Harness copies are gener
 
 ## Design
 
-[docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md)
+[docs/specs/2026-07-20-multi-harness-agents-design.md](../docs/specs/2026-07-20-multi-harness-agents-design.md)

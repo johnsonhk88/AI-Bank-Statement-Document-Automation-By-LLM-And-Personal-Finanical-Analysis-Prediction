@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: bankai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: bankai/backend:local
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - cd /app/backend && celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
+          envFrom:
+            - configMapRef:
+                name: bankai-config
+            - secretRef:
+                name: bankai-secret
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: bankai-secret
+                  key: S3_ACCESS_KEY
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: bankai-secret
+                  key: S3_SECRET_KEY

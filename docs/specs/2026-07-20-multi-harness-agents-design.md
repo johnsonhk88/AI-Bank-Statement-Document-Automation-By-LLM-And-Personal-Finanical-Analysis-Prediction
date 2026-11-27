@@ -1,7 +1,9 @@
 # Multi-Harness Agents Design
 
+> **Historical snapshot (2026-07-20).** Current run book: [docs/guides/getting-started.md](../guides/getting-started.md). Production adapters live in `backend/app/agents/` (pipeline, CrewAI, Deep Agents). This file is the original experiment-harness design.
+
 **Date:** 2026-07-20  
-**Status:** Approved
+**Status:** Historical
 **Layout note (2026-11-07):** Canonical skills live in `skills/` with per-harness copies synced by `scripts/sync_skills.py`. CrewAI notebook: `notebooks/ai_agent_skills_dev.ipynb`. Repo-root `backend/` is now the FastAPI service (not the old notebook tree).  
 **Related:** Bank-statement automation, CrewAI baseline, Agent Skills (agentskills.io)
 
@@ -54,7 +56,7 @@ repo/
     crewai/                      # thin parallel home + skill copy + pointer
     deep-agents/                 # deepagents SDK + tools + E2E runner
     hermes/                      # project profile + Docker sandbox + skills
-  docs/superpowers/specs/        # this design
+  docs/specs/                    # this design
 ```
 
 ### Data flow (Phase 1 E2E)
@@ -241,7 +243,7 @@ Root `requirements.txt` is **not** required to install deepagents/hermes in Phas
 3. Deep Agents: venv installable; `run_e2e.py` runs against one sample PDF (or dry-run documented if sample missing) and prints a structured answer.
 4. Hermes: `config.yaml` enforces docker backend; setup/run scripts document RO `data` + RW `workspace`; E2E script invokes Hermes with the sample task.
 5. CrewAI: parallel home + skill copy + pointer to existing notebook; baseline still runnable from `backend/`.
-6. Design doc present under `docs/superpowers/specs/`.
+6. Design doc present under `docs/specs/`.
 7. No secrets committed; workspace outputs gitignored.
 
 ## Testing strategy

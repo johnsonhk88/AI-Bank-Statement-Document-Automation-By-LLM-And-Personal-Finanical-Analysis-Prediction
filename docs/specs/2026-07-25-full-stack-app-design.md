@@ -1,10 +1,12 @@
 # Full-Stack App Design (Bank-Statement Agent Wrapper)
 
+> **Historical snapshot (2026-07-25).** Paths like `api/` / `web/` and disk `data/uploads/` are outdated. Current ops: [docs/guides/getting-started.md](../guides/getting-started.md). PDFs are in RustFS; the ledger is Postgres `statements` / `transactions`.
+
 **Date:** 2026-07-25
-**Status:** Approved
+**Status:** Historical
 **Layout note (2026-11-07):** Production folders are `backend/` (FastAPI) and `frontend/` (React SPA). HTTP routes stay under `/api/*`. Canonical skills live in `skills/`; CrewAI notebook in `notebooks/ai_agent_skills_dev.ipynb`. Historical `api/` / `web/` paths in this snapshot mean today's `backend/` / `frontend/`.
 **Related:**
-- `docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md` (Approved) — multi-harness design (CrewAI / Deep Agents / Hermes) this app wraps
+- `docs/specs/2026-07-20-multi-harness-agents-design.md` (Approved) — multi-harness design (CrewAI / Deep Agents / Hermes) this app wraps
 - `backend/app/core/ai_agent_skills_dev.ipynb` — CrewAI baseline ported by `api/agents/crewai/adapter.py`
 - `README.md` roadmap items: "Production FastAPI backend (harness-selectable)", "Improved Streamlit dashboard with charts", "Docker + Kubernetes deployment", "Multi-document collections / workspaces"
 
@@ -475,7 +477,7 @@ repo/
 │   ├── uploads/<yyyy>/<mm>/<doc_id>.pdf # NEW: API stores uploads here
 │   └── vector_stores/                  # legacy; Qdrant lives in compose service
 └── docs/
-    └── superpowers/specs/
+    └── specs/
         └── 2026-07-25-full-stack-app-design.md   # this spec
 ```
 
@@ -841,6 +843,6 @@ GROQ_API_KEY=
 - Hermes E2E (reference for symmetric adapter): `agents/hermes/scripts/run_e2e.sh:38`
 - LiteLLM usage: `backend/app/core/ai_agent_skills_dev.ipynb` cell 62; `README.md:170-193`
 - Qdrant usage: `langchain-qdrant`, `qdrant-client` in `requirements.txt`
-- Multi-harness design (parent): `docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md`
+- Multi-harness design (parent): `docs/specs/2026-07-20-multi-harness-agents-design.md`
 - Multi-harness guide: `docs/guides/multi-harness-agents-guide.md`
 - README roadmap: `README.md:211-219`

@@ -1,0 +1,15 @@
+# Optional OCR overlay: INSTALL_OCR=1 plus tesseract in the image
+services:
+  backend:
+    build:
+      args:
+        INSTALL_OCR: "1"
+    environment:
+      ENABLE_OCR: "true"
+
+  worker:
+    build:
+      args:
+        INSTALL_OCR: "1"
+    environment:
+      ENABLE_OCR: "true"

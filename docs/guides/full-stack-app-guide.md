@@ -1,19 +1,20 @@
-# Full-Stack App — Step-by-Step Run & Test Guide
+# Full-Stack App — HTTP smoke tests & pytest
 
-This guide walks through **setup, running, and testing** the full-stack v1 application under `backend/` + `frontend/` + `infra/`.
+**To start the stack, use [getting-started.md](getting-started.md)** (`./scripts/setup.sh` then `./scripts/up.sh`). This page is the curl cheat sheet and test map.
 
 | Component | Path | Tech | Port |
 |-----------|------|------|------|
-| **Backend** | `backend/` | FastAPI async + SQLAlchemy 2.0 + Alembic | `8000` (internal; proxied via nginx in prod) |
-| **Worker** | `backend/app/worker/` | Celery (prefork) | — (no port) |
-| **Frontend** | `frontend/` | React 18 + Vite 5 + Tailwind | `5173` (dev only) |
-| **Nginx** | `frontend/nginx.conf` | Serves built SPA + proxies `/api/*` | `80` (prod only) |
-| **Postgres** | compose | 16-alpine | `5432` |
-| **Redis** | compose | 7-alpine | `6379` |
-| **Qdrant** | compose | v1.13.4 | `6333` |
+| **Backend** | `backend/` | FastAPI async + SQLAlchemy 2.0 + Alembic | `8000` |
+| **Worker** | `backend/app/worker/` | Celery (prefork) | — |
+| **Frontend** | `frontend/` | React 18 + Vite 5 + Tailwind | `5173` (dev) |
+| **Nginx** | `frontend/nginx.conf` | SPA + `/api/*` proxy | `80` (prod) |
+| **Postgres** | compose | ledger | `5432` |
+| **Redis** | compose | Celery | `6379` |
+| **Qdrant** | compose | RAG | `6333` |
+| **RustFS** | compose | PDF object store | `9000` / console `9001` |
 
-**Design:** [docs/superpowers/specs/2026-07-25-full-stack-app-design.md](../superpowers/specs/2026-07-25-full-stack-app-design.md)
-**Plan:** [docs/superpowers/plans/2026-07-25-full-stack-app.md](../superpowers/plans/2026-07-25-full-stack-app.md)
+**Getting started:** [getting-started.md](getting-started.md)
+**Historical design snapshot:** [docs/specs/2026-07-25-full-stack-app-design.md](../specs/2026-07-25-full-stack-app-design.md)
 **Local LLMs + Grafana:** [local-llm-and-monitoring.md](local-llm-and-monitoring.md)
 **MCP stdio:** [mcp.md](mcp.md)
 
@@ -40,35 +41,19 @@ The app uses **LiteLLM** under the hood. Choose one of:
 | **Google Gemini** (cloud, free tier) | `GOOGLE_API_KEY` from [aistudio.google.com](https://aistudio.google.com/) | |
 | **OpenAI** (cloud, paid) | `OPENAI_API_KEY` from [platform.openai.com](https://platform.openai.com/) | |
 
-For **CrewAI** to work, you must have at least one provider configured and reachable.
+**Pipeline** extract works without an LLM. CrewAI / Deep Agents report refinement needs a reachable provider.
 
 ---
 
 ## 2. Configuration
 
 ```bash
-# 1. Copy the environment template
-cp infra/.env.example infra/.env
-
-# 2. Generate a strong JWT secret
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-# Paste the output into infra/.env → JWT_SECRET
-
-# 3. Generate admin password hash
-python -c "from passlib.context import CryptContext; print(CryptContext(schemes=['bcrypt']).hash('your-password'))"
-# Paste the output into infra/.env → ADMIN_PASSWORD_HASH
-
-# 4. Set admin email (or leave default admin@bankai.local)
-# infra/.env → ADMIN_EMAIL
-
-# 5. Set LLM provider keys in infra/.env
-# Uncomment/set at least one of: LM_STUDIO_API_KEY, OPENROUTER_API_KEY, GOOGLE_API_KEY, OPENAI_API_KEY
-
-# 6. Verify the env file has no blank required fields
-grep -E '^(JWT_SECRET|ADMIN_PASSWORD_HASH)=' infra/.env
+./scripts/setup.sh
+# Default admin: admin@bankai.local / changeme
+# Optional: set LLM keys in infra/.env
 ```
 
-**File reference:** `infra/.env` is gitignored. `infra/.env.example` is the committed template with comments for every field. LLM provider catalog lives at `backend/config/llm_providers.yaml` — edit that file to add/remove providers and models; no migration needed.
+Do **not** put bcrypt hashes in `.env`. The container hashes `ADMIN_PASSWORD`. Catalog: `backend/config/llm_providers.yaml`.
 
 ---
 
@@ -76,58 +61,37 @@ grep -E '^(JWT_SECRET|ADMIN_PASSWORD_HASH)=' infra/.env
 
 | Port | Service | When visible | Notes |
 |------|---------|-------------|-------|
-| `5432` | Postgres | Always (dev + prod) | `postgresql+asyncpg://postgres:5432/bankai` |
-| `6379` | Redis | Always | Celery broker + result backend |
-| `6333` | Qdrant | Always | Also serves dashboard UI at `http://localhost:6333/dashboard` |
-| `8000` | FastAPI | Always | Swagger at `http://localhost:8000/api/docs` |
-| `5173` | Vite dev server | Dev profile only | Hot Module Replacement; proxies `/api` to `http://backend:8000` |
-| `80` | Nginx | Prod profile only | Serves built SPA + reverse-proxies `/api/*` → `backend:8000` |
+| `5432` | Postgres | Always | Ledger |
+| `6379` | Redis | Always | Celery broker |
+| `6333` | Qdrant | Always | Dashboard `http://localhost:6333/dashboard` |
+| `9000` | RustFS API | Always | PDFs |
+| `9001` | RustFS console | Always | `http://localhost:9001` |
+| `8000` | FastAPI | Always | Swagger `http://localhost:8000/api/docs` |
+| `5173` | Vite | Dev script | `./scripts/dev-frontend.sh` |
+| `80` | Nginx | `./scripts/up.sh --prod` | SPA + `/api/*` |
 
 ---
 
-## 4. Run — Dev profile (recommended for development)
-
-Dev profile runs all data services + the API with `--reload`, and you run the frontend separately with HMR.
+## 4. Run — development
 
 ```bash
-# Start all backend services
-cd infra && docker compose up -d
-
-# Wait for healthy — all three should be "ok"
-curl http://localhost:8000/api/health | python -m json.tool
-# Expected: {"status":"ok","db":"ok","redis":"ok","qdrant":"ok"}
-
-# Run the frontend (in a separate terminal)
-cd frontend && npm install && npm run dev
-# Open http://localhost:5173
+./scripts/setup.sh
+./scripts/up.sh
+./scripts/preflight.sh
+./scripts/dev-frontend.sh    # http://localhost:5173
 ```
 
-### What's running
+Health should include Postgres, Redis, Qdrant, and **object_store** (RustFS):
 
 ```bash
-docker compose ps
-# Expected: postgres (healthy), redis (healthy), qdrant (healthy), backend (up), worker (up)
+curl -s http://localhost:8000/api/health | python -m json.tool
 ```
 
-### Logs
-
 ```bash
-docker compose logs -f api       # FastAPI logs (+ reload on code changes)
-docker compose logs -f worker    # Celery worker logs
-docker compose logs -f postgres  # DB query logs (if dev verbosity enabled)
-```
-
-### Stop
-
-```bash
-docker compose down             # keep volumes (data persists)
-docker compose down -v          # wipe all volumes (PG + Qdrant data lost)
-```
-
-### Rebuild after code changes
-
-```bash
-docker compose up -d --build    # rebuilds the api.Dockerfile image
+./scripts/logs.sh            # backend + worker
+./scripts/logs.sh backend
+./scripts/down.sh
+./scripts/down.sh --volumes  # wipe Postgres / Qdrant / RustFS
 ```
 
 ---
@@ -137,17 +101,8 @@ docker compose up -d --build    # rebuilds the api.Dockerfile image
 Prod profile builds the React SPA and serves everything through Nginx on `:80` (single origin, no CORS needed).
 
 ```bash
-cd infra && docker compose --profile prod up -d --build
-# Open http://localhost:80
-```
-
-```bash
-docker compose --profile prod ps
-# Expected: same services + web (running)
-```
-
-```bash
-docker compose --profile prod down
+./scripts/up.sh --prod
+# Open http://localhost
 ```
 
 ---
@@ -161,12 +116,12 @@ Use these `curl` commands to verify every endpoint manually.
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@bankai.local","password":"your-password"}' \
+  -d '{"email":"admin@bankai.local","password":"changeme"}' \
   | python -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
 echo "Token: ${TOKEN:0:20}..."
 ```
 
-If this returns empty, check your `ADMIN_EMAIL` and password match the hash in `infra/.env`.
+If this returns empty, check `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `infra/.env` (default `changeme`).
 
 ### 6.2 Verify token
 
@@ -213,7 +168,7 @@ Pick a working provider + model from step 6.3. Example with LM Studio:
 RUN_RESP=$(curl -s -X POST http://localhost:8000/api/agent-runs \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d "{\"document_ids\":[\"$DOC_ID\"],\"agent\":\"crewai\",\"question\":\"What are the total debits?\",\"llm_provider_id\":\"lm-studio\",\"llm_model_id\":\"openai/qwen2.5-14b-instruct\"}")
+  -d "{\"document_ids\":[\"$DOC_ID\"],\"agent\":\"pipeline\",\"question\":\"What are the total debits?\",\"llm_provider_id\":\"lm-studio\",\"llm_model_id\":\"openai/qwen2.5-14b-instruct\"}")
 echo "$RUN_RESP" | python -m json.tool
 RUN_ID=$(echo "$RUN_RESP" | python -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
@@ -281,7 +236,7 @@ Setting the test requires only a subset of production env vars:
 
 ```bash
 export POSTGRES_USER=test POSTGRES_PASSWORD=test POSTGRES_HOST=localhost
-export JWT_SECRET=test-secret ADMIN_EMAIL=admin@test.com ADMIN_PASSWORD_HASH='$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW'
+export JWT_SECRET=test-secret ADMIN_EMAIL=admin@test.com ADMIN_PASSWORD=changeme APP_ENV=test STORAGE_BACKEND=local
 # The hash above is bcrypt('password') — safe for test-only use
 ```
 
@@ -351,7 +306,7 @@ npm run build
 
 | File | What it tests |
 |------|---------------|
-| `src/__tests__/AgentDropdown.test.tsx` | Renders 3 options; only crewai enabled, others disabled |
+| `src/__tests__/AgentDropdown.test.tsx` | Pipeline, CrewAI, Deep Agents enabled; Hermes disabled |
 | `src/__tests__/ModelDropdown.test.tsx` | Renders grouped dropdown with mocked `useLLMModels`; disabled provider shown with reason |
 | `src/__tests__/BatchItemCard.test.tsx` | Renders pending/running/succeeded/failed variants; expand toggles; retry callback |
 | `src/__tests__/useBatchPolling.test.ts` | Hook exists and is a function (structural; full behavior test requires React Query provider) |
@@ -360,19 +315,13 @@ npm run build
 
 ## 9. Troubleshooting
 
-### Container won't start — missing ADMIN_EMAIL or ADMIN_PASSWORD_HASH
+### Container won't start — admin password
 
-The FastAPI lifespan asserts these env vars are set and not empty. Check:
-
-```bash
-docker compose logs api | tail -20
-# Look for: "ADMIN_EMAIL and ADMIN_PASSWORD_HASH must be set"
-```
-
-Fix: confirm `infra/.env` has values for both. If you changed the env file, restart:
+Set **plain** `ADMIN_PASSWORD` in `infra/.env` (default `changeme`). Prod also requires `ADMIN_EMAIL`. Do not put bcrypt hashes in Compose `.env` (`$` interpolation).
 
 ```bash
-docker compose down && docker compose up -d
+./scripts/logs.sh backend | tail -20
+./scripts/down.sh && ./scripts/up.sh
 ```
 
 ### LM Studio (local LLM) unreachable from container
@@ -384,7 +333,7 @@ The default `llm_providers.yaml` uses `http://host.docker.internal:1234/v1` for 
 
 ```yaml
 services:
-  api:
+  backend:
     extra_hosts:
       - "host.docker.internal:host-gateway"
   worker:
@@ -423,8 +372,8 @@ docker compose exec backend alembic -c alembic.ini current
 The Vite dev server proxies `/api` to `http://backend:8000`. Verify:
 
 ```bash
-docker compose ps api      # must show "running" (not "starting" or "restarting")
-curl http://localhost:8000/api/health  # must return ok
+cd infra && docker compose ps backend
+curl http://localhost:8000/api/health
 ```
 
 If the Vite proxy fails, check `frontend/vite.config.ts` — `proxy: { "/api": "http://backend:8000" }`.
@@ -434,7 +383,7 @@ If the Vite proxy fails, check `frontend/vite.config.ts` — `proxy: { "/api": "
 The named volume `qdrant_data` survives `docker compose down`. To wipe Qdrant:
 
 ```bash
-docker compose down -v   # wipes all volumes: pgdata + qdrant_data
+./scripts/down.sh --volumes   # wipes Postgres, Qdrant, RustFS
 ```
 
 ### Worker tasks stuck in "pending"
@@ -452,15 +401,15 @@ docker compose logs worker | tail -20
 ## 10. Cheat sheet
 
 ```bash
-# --- Docker Compose ---
-docker compose ps                          # service status
-docker compose logs -f api                 # API logs (follow)
-docker compose logs -f worker              # worker logs (follow)
-docker compose logs -f api | grep -i error # filter errors
-docker compose restart api                 # restart API (picks up code changes if mounted)
-docker compose down                        # stop + remove containers (keep volumes)
-docker compose down -v                     # stop + remove containers + wipe volumes
-docker compose up -d --build               # rebuild image + start
+# --- Scripts ---
+./scripts/up.sh
+./scripts/up.sh --gpu --ocr --prod
+./scripts/logs.sh
+./scripts/logs.sh backend
+./scripts/down.sh
+./scripts/down.sh --volumes
+./scripts/test.sh
+./scripts/dev-frontend.sh
 
 # --- Alembic ---
 docker compose exec backend alembic -c alembic.ini current          # show current DB revision
@@ -488,10 +437,10 @@ curl -s http://localhost:8000/api/docs   # Swagger UI URL (open in browser)
 
 ## 11. References
 
-- **Full-stack app design spec:** [docs/superpowers/specs/2026-07-25-full-stack-app-design.md](../superpowers/specs/2026-07-25-full-stack-app-design.md)
-- **Full-stack app implementation plan:** [docs/superpowers/plans/2026-07-25-full-stack-app.md](../superpowers/plans/2026-07-25-full-stack-app.md)
+- **Getting started:** [getting-started.md](./getting-started.md)
+- **Full-stack app design spec (historical):** [docs/specs/2026-07-25-full-stack-app-design.md](../specs/2026-07-25-full-stack-app-design.md)
 - **Multi-harness agents guide:** [docs/guides/multi-harness-agents-guide.md](./multi-harness-agents-guide.md) — using the experiment harnesses (Deep Agents, CrewAI notebook, Hermes)
-- **Multi-harness agents design:** [docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../superpowers/specs/2026-07-20-multi-harness-agents-design.md)
+- **Multi-harness agents design:** [docs/specs/2026-07-20-multi-harness-agents-design.md](../specs/2026-07-20-multi-harness-agents-design.md)
 - **Root README roadmap:** [README.md](../../README.md#roadmap)
 - **Local LLMs (vLLM / SGLang / Strata) + Grafana:** [local-llm-and-monitoring.md](./local-llm-and-monitoring.md)
 - **MCP stdio server:** [mcp.md](./mcp.md)

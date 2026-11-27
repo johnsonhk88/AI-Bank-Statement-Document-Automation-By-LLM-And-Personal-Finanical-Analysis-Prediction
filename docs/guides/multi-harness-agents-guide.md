@@ -1,6 +1,6 @@
 # Multi-Harness Agents — Step-by-Step Use & Test Guide
 
-This guide walks through **setup, use, and testing** of the parallel agent harnesses under `agents/`.
+**Production** analysis (upload PDF in the SPA, pick Pipeline / CrewAI / Deep Agents) is documented in [getting-started.md](getting-started.md). This guide is the **offline experiment harnesses** under `agents/` and the CrewAI notebook.
 
 | Harness | Path | Best for | LLM required? |
 |---------|------|----------|----------------|
@@ -9,7 +9,7 @@ This guide walks through **setup, use, and testing** of the parallel agent harne
 | **Hermes** | `agents/hermes/` | Sandboxed CLI agent (Docker) | Yes (via Hermes providers) |
 
 **Shared inputs:** repo `data/` (sample PDFs).  
-**Design:** [docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../superpowers/specs/2026-07-20-multi-harness-agents-design.md)
+**Design:** [docs/specs/2026-07-20-multi-harness-agents-design.md](../specs/2026-07-20-multi-harness-agents-design.md)
 
 ---
 
@@ -386,6 +386,5 @@ Canonical skills live in repo-root `skills/`. Each harness has a **generated cop
 | Deep Agents | [agents/deep-agents/README.md](../../agents/deep-agents/README.md) |
 | Hermes | [agents/hermes/README.md](../../agents/hermes/README.md) |
 | CrewAI snapshot | [agents/crewai/README.md](../../agents/crewai/README.md) |
-| Design spec | [docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md](../superpowers/specs/2026-07-20-multi-harness-agents-design.md) |
-| Implementation plan | [docs/superpowers/plans/2026-07-20-multi-harness-agents.md](../superpowers/plans/2026-07-20-multi-harness-agents.md) |
+| Design spec | [docs/specs/2026-07-20-multi-harness-agents-design.md](../specs/2026-07-20-multi-harness-agents-design.md) |
 | Root README | [README.md](../../README.md) |

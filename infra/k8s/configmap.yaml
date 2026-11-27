@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bankai-config
+  namespace: bankai
+data:
+  APP_ENV: "prod"
+  POSTGRES_USER: "bankai"
+  POSTGRES_DB: "bankai"
+  POSTGRES_HOST: "postgres"
+  POSTGRES_PORT: "5432"
+  REDIS_URL: "redis://redis:6379/0"
+  QDRANT_URL: "http://qdrant:6333"
+  STORAGE_BACKEND: "s3"
+  S3_ENDPOINT: "http://rustfs:9000"
+  S3_BUCKET: "bankai-statements"
+  S3_REGION: "us-east-1"
+  S3_PATH_STYLE: "true"
+  JWT_TTL_MINUTES: "15"
+  EMBEDDING_DEVICE: "cpu"
+  ADMIN_EMAIL: "admin@bankai.local"

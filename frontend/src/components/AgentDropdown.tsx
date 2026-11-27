@@ -4,8 +4,9 @@ interface AgentDropdownProps {
 }
 
 const agents = [
-  { value: "crewai", label: "CrewAI (Multi-Agent)", disabled: false },
-  { value: "deep-agents", label: "Deep Agents (LangChain) - coming soon", disabled: true },
+  { value: "pipeline", label: "Pipeline (deterministic)", disabled: false },
+  { value: "crewai", label: "CrewAI (multi-agent)", disabled: false },
+  { value: "deep-agents", label: "Deep Agents (LangChain)", disabled: false },
   { value: "hermes", label: "Hermes (Docker) - coming soon", disabled: true },
 ];
 

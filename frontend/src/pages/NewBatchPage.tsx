@@ -20,7 +20,7 @@ export default function NewBatchPage() {
 
   const [selectedDocs, setSelectedDocs] = useState<DocumentOut[]>([]);
   const [question, setQuestion] = useState(DEFAULT_QUESTION);
-  const [agent, setAgent] = useState("crewai");
+  const [agent, setAgent] = useState("pipeline");
   const [providerId, setProviderId] = useState<string>("");
   const [modelId, setModelId] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
@@ -110,7 +110,7 @@ export default function NewBatchPage() {
         <li className="rounded-full bg-indigo-50 px-3 py-1">1. Source PDF</li>
         <li className="rounded-full bg-indigo-50 px-3 py-1">2. LLM engine</li>
         <li className="rounded-full bg-indigo-50 px-3 py-1">3. Question</li>
-        <li className="rounded-full bg-indigo-50 px-3 py-1">4. RAG + report → Postgres</li>
+        <li className="rounded-full bg-indigo-50 px-3 py-1">4. Pipeline → MinIO + Postgres ledger</li>
       </ol>
 
       <form onSubmit={handleSubmit} className="space-y-6">

@@ -1,0 +1,16 @@
+# Minimal deps to run backend unit tests (heavy LLM stacks are mocked)
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.12
+httpx==0.28.1
+pytest>=8.0.0
+pytest-asyncio>=0.24.0
+pydantic[email]>=2.0.0
+pydantic-settings>=2.0.0
+sqlalchemy[asyncio]>=2.0.0,<3
+pymupdf==1.26.6
+PyYAML==6.0.2
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt<4.1
+celery[redis]>=5.4.0

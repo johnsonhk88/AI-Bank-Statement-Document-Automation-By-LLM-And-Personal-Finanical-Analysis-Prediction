@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import settings
 from app.db.base import Base
-from app.models import User, Document, AgentRun, AgentRunItem  # noqa: F401
+from app.models import User, Document, AgentRun, AgentRunItem, Statement, StatementTxn  # noqa: F401
 
 config = context.config
 

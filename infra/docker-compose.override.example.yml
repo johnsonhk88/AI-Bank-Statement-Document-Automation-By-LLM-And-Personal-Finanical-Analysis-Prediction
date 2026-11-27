@@ -4,10 +4,12 @@ services:
     volumes:
       - ../backend:/app/backend
       - ../skills:/app/skills
-      - ../data:/app/data
+      - ../data/samples:/app/data/samples:ro
+      - ../notebooks/yolo-layout-analysis/dev/weights:/app/data/models:ro
 
   worker:
     volumes:
       - ../backend:/app/backend
       - ../skills:/app/skills
-      - ../data:/app/data
+      - ../data/samples:/app/data/samples:ro
+      - ../notebooks/yolo-layout-analysis/dev/weights:/app/data/models:ro

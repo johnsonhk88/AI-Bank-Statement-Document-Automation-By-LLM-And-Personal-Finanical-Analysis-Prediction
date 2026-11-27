@@ -1,32 +1,65 @@
 # AI Bank Statement Automation with LLM & Personal Financial Analysis
 
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python)](https://www.python.org)
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python)](https://www.python.org)
 [![CrewAI](https://img.shields.io/badge/CrewAI-Agents-green?style=for-the-badge)](https://github.com/crewAIInc/crewAI)
 [![Deep Agents](https://img.shields.io/badge/Deep%20Agents-LangChain-blue?style=for-the-badge)](https://docs.langchain.com/oss/python/deepagents/overview)
-[![Hermes](https://img.shields.io/badge/Hermes-Docker%20sandbox-purple?style=for-the-badge)](https://hermes-agent.nousresearch.com/)
 [![LiteLLM](https://img.shields.io/badge/LiteLLM-Local%20%2B%20Cloud-orange?style=for-the-badge)](https://github.com/BerriAI/litellm)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-> **Intelligent document automation for bank statements** — Extract, structure, analyze, and query financial data from PDFs using **YOLO + OCR + LLM**, with **parallel agent harnesses** (CrewAI, Deep Agents, Hermes) and **local LLMs** (vLLM, SGLang, Strata, LM Studio, Ollama).
+> Upload bank-statement PDFs, extract a **Postgres ledger**, and ask questions with a **shared pipeline**. Choose **Pipeline**, **CrewAI**, or **Deep Agents**. Local LLMs via LiteLLM (vLLM, SGLang, Strata, LM Studio, Ollama).
+
+**Run book:** [docs/guides/getting-started.md](docs/guides/getting-started.md) · **Terms:** [CONTEXT.md](CONTEXT.md)
 
 ---
 
-## Key Features
+## Quick start
 
-- **Advanced PDF Parsing** — YOLO layout detection + OCR + LLM-based table extraction
-- **Multi-harness agents** — CrewAI baseline, LangChain **Deep Agents** (agentskills.io), **Hermes** (Docker sandbox)
-- **Agent Skills** — Domain skills for bank-statement parsing, PII redaction, financial analysis, RAG, and output format
-- **Local LLM First** — vLLM, SGLang, Strata, LM Studio, Ollama via LiteLLM; frontend picks a live `/v1/models` list
-- **GPU monitoring** — Prometheus + Grafana (DCGM + node-exporter), same pattern as the engine repos
-- **History dashboard** — quarterly / annual totals from Postgres, Markdown + print-to-PDF
-- **MCP stdio** — Claude Desktop / Cursor tools over the BankAI API
-- **Reasoning Model Support** — Handles models that return content in `reasoning_content`
-- **Secure RAG Pipeline** — PII redaction **before** embedding into vector database (Qdrant / Chroma)
-- **Financial Intelligence** — Income/expense categorization, trend analysis, natural language querying
-- **Full-Stack API** — FastAPI + PostgreSQL + Celery + React SPA (REST auth, async document processing, agent runs)
-- **GPU Acceleration** — NVIDIA GPU support for PyTorch embeddings and LLM inference (<2× build time vs CPU)
-- **Development Notebook** — Jupyter notebook for CrewAI experimentation
-- **MLflow Integration** — Trace LLM calls and agent workflows (CrewAI path)
+```bash
+./scripts/setup.sh          # infra/.env + JWT; admin admin@bankai.local / changeme
+./scripts/up.sh             # Postgres, Redis, Qdrant, RustFS, API :8000, worker
+./scripts/preflight.sh      # health + login + sample upload
+./scripts/dev-frontend.sh   # http://localhost:5173
+```
+
+| Script | Purpose |
+|--------|---------|
+| `./scripts/setup.sh` | Write `infra/.env`, generate `JWT_SECRET` |
+| `./scripts/up.sh` | Compose up (`--gpu`, `--ocr`, `--prod`) |
+| `./scripts/preflight.sh` | Health, login, sample PDF |
+| `./scripts/dev-frontend.sh` | Vite on `:5173` |
+| `./scripts/logs.sh` | Follow `backend` + `worker` (or pass service names) |
+| `./scripts/test.sh` | Backend pytest + frontend vitest |
+| `./scripts/down.sh` | Stop (`--volumes` wipes data) |
+
+On **New analysis** pick **Pipeline** (default), **CrewAI**, or **Deep Agents**. PDFs go to **RustFS**; statements and transactions go to **Postgres**.
+
+---
+
+## How it fits together
+
+| Store | Holds |
+|-------|--------|
+| **RustFS** `:9000` (console `:9001`) | PDF bytes (`documents/{sha256}.pdf`) |
+| **Postgres 16** | Upload registry, `statements`, `transactions`, analysis history |
+| **Qdrant** | Redacted chunks for RAG — not the ledger |
+| **Redis** | Celery queue |
+
+Pipeline stages (shared by every harness): extract → optional OCR → redact PII → parse → verify → categorize → store → report.
+
+---
+
+## Key features
+
+- **Deterministic pipeline** — PyMuPDF extract, PII redaction, heuristic parse + LLM fallback, balance check
+- **Selectable agents** — Pipeline, CrewAI, Deep Agents (Hermes still disabled)
+- **Object storage** — S3-compatible RustFS locally; same client for AWS/R2 later
+- **SQL ledger** — dashboard totals from `transactions`, not JSONB blobs
+- **Local LLM first** — vLLM, SGLang, Strata, LM Studio, Ollama via LiteLLM; live `/v1/models`
+- **Optional YOLO + OCR** — `./scripts/up.sh --ocr` when PDF text is sparse
+- **GPU optional** — `./scripts/up.sh --gpu` (CPU torch is the default image)
+- **History dashboard** — quarterly / annual totals from Postgres
+- **MCP stdio** — Claude Desktop / Cursor over the BankAI API
+- **Domain skills** — edit `skills/` only, then `python scripts/sync_skills.py --apply`
 
 ---
 
@@ -46,288 +79,127 @@ BankAI does not start the GPU engine. Run one of these, then select it in **New 
 
 When the engine is up, `GET /api/llm-models` fills the dropdown from live `/v1/models`. YAML is the fallback when the engine is down.
 
-GPU / CPU / RAM (Prometheus + Grafana, same layout as the vLLM/SGLang `monitoring/` folders):
-
 ```bash
 docker compose -f infra/monitoring/docker-compose.yml up -d
 # Grafana http://localhost:3001  (admin/admin)  dashboard /d/bankai-local-llm
 ```
 
-Step-by-step: **[docs/guides/local-llm-and-monitoring.md](docs/guides/local-llm-and-monitoring.md)** · MCP: **[docs/guides/mcp.md](docs/guides/mcp.md)**
+- [docs/guides/local-llm-and-monitoring.md](docs/guides/local-llm-and-monitoring.md)
+- [docs/guides/mcp.md](docs/guides/mcp.md)
 
-Quality notes for local models:
-
-- **Model size**: Prefer **9B+** parameters. Smaller models reduce quality.
-- **Context length**: **16K+** tokens (recommended **32K+**).
-- **JSON output**: Prefer **Markdown** reports; post-process if you need strict JSON.
+Prefer **9B+** models and **16K+** context (32K better). Prefer Markdown reports over strict JSON on small local models.
 
 ---
 
-## Tech Stack
+## Tech stack
 
 | Component | Technology |
 |-----------|------------|
 | **API** | FastAPI, SQLAlchemy 2.0 (async), Alembic, Pydantic v2 |
-| **LLM Orchestration** | LiteLLM (vLLM, SGLang, Strata, LM Studio, Ollama, OpenAI, …) |
-| **GPU metrics** | Prometheus + Grafana + DCGM + node-exporter (`infra/monitoring/`) |
-| **Agent Frameworks** | CrewAI + Skills · Deep Agents (LangGraph) · Hermes (Docker sandbox) |
-| **Document Processing** | PyMuPDF, YOLO, OCR |
-| **Vector Database** | Qdrant, Chroma |
-| **RAG** | LangChain + PII redaction |
-| **Async Tasks** | Celery + Redis |
+| **Pipeline** | PyMuPDF, PII redact, heuristic + instructor parse |
+| **Object store** | RustFS (S3 API) |
+| **LLM** | LiteLLM (vLLM, SGLang, Strata, LM Studio, Ollama, OpenAI, …) |
+| **Agents** | Pipeline adapter · CrewAI · Deep Agents |
+| **Vector DB** | Qdrant |
+| **Queue** | Celery + Redis |
 | **Database** | PostgreSQL 16 |
-| **GPU (optional)** | NVIDIA Container Toolkit, PyTorch 2.11+cu128 |
-| **Frontend** | React 18, TypeScript 5, Vite 5, TailwindCSS 3 (SPA on :80) |
-| **Tracing** | MLflow (CrewAI path) |
+| **Frontend** | React 18, TypeScript 5, Vite 5, TailwindCSS 3 |
+| **GPU (optional)** | NVIDIA Container Toolkit, PyTorch cu128 |
 
 ---
 
-## Project Structure
+## Project structure
 
 ```text
-AI-Bank-Statement-Document-Automation/
-├── backend/                             # Production FastAPI service (HTTP under /api/*)
-│   ├── app/                             # Python package (app.*)
-│   │   ├── agents/                      # Adapters (CrewAI live; Deep Agents / Hermes stubs)
-│   │   ├── api/                         # REST routers: auth, llm, documents, agent_runs
-│   │   ├── core/                        # JWT + bcrypt, storage
-│   │   ├── db/ models/ schemas/
-│   │   ├── tests/
-│   │   └── worker/                      # Celery tasks + runner
-│   ├── alembic/
-│   └── config/llm_providers.yaml
-├── frontend/                            # Production React 18 + Vite 5 SPA
-├── infra/                               # Docker compose + Dockerfiles
-│   └── monitoring/                      # Prometheus + Grafana (GPU/CPU/RAM)
-├── skills/                              # Canonical domain skills (edit here only)
-│   ├── bank-statement-parsing/
-│   ├── financial-analysis/
-│   ├── pii-handling/
-│   ├── rag-query-handling/
-│   ├── output-format/
-│   └── crewai_skills_loader.py
-├── agents/                              # Experimental harnesses (each has a synced skills/ copy)
-│   ├── crewai/
-│   ├── deep-agents/
-│   └── hermes/
-├── scripts/sync_skills.py               # Copy skills/ → agents/*/skills (--apply / --check)
-├── data/
-│   ├── samples/Dummy-Bank-Statement.pdf
-│   └── bank-statement-document/         # Extra TemplateLab samples
-├── notebooks/                           # Experiments (CrewAI notebook, YOLO layout)
-├── docs/guides/
-└── README.md
+├── backend/                 # FastAPI + Celery (HTTP under /api/*)
+│   ├── app/pipeline/        # Canonical extract → report stages
+│   ├── app/agents/          # pipeline, crewai, deep-agents, hermes stub
+│   └── alembic/
+├── frontend/                # React SPA
+├── infra/                   # Compose, Dockerfiles, k8s stub, monitoring
+├── skills/                  # Canonical SKILL.md packages
+├── scripts/                 # setup, up, down, logs, test, preflight
+├── agents/                  # Experimental harness copies (not the API)
+├── notebooks/               # CrewAI / YOLO experiments
+├── data/samples/
+├── docs/guides/             # Run books
+├── docs/specs/              # Historical design snapshots
+├── docs/adr/
+└── CONTEXT.md
 ```
 
-**Skills policy:** edit `skills/`, then run `python scripts/sync_skills.py --apply`. Do not edit harness copies by hand. The backend loads `skills/` directly.
+**Skills:** edit `skills/` only, then `python scripts/sync_skills.py --apply`.
 
 ---
 
-## Multi-harness agents (experimental)
+## GPU (optional)
 
-Parallel frameworks for the same bank-statement workflow. Shared inputs live in `data/`. Each harness has a **generated** skill copy (`python scripts/sync_skills.py --apply`).
-
-| Harness | Path | Skills | How to run |
-|---------|------|--------|------------|
-| **CrewAI** (baseline) | `notebooks/ai_agent_skills_dev.ipynb` + `agents/crewai/` | CrewAI Skills | Jupyter notebook |
-| **Deep Agents** | `agents/deep-agents/` | agentskills.io | Local `.venv` + `run_e2e.py` |
-| **Hermes** | `agents/hermes/` | agentskills.io | Hermes CLI + **Docker** only |
-
-### Fastest path (no LLM)
-
-Deep Agents deterministic pipeline — extract PDF, redact PII, store vectors, RAG answer:
+Default `./scripts/up.sh` is **CPU**. For CUDA torch and NVIDIA devices:
 
 ```bash
-cd agents/deep-agents
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-PYTHONPATH=. pytest tests/ -v
-PYTHONPATH=. python run_e2e.py \
-  --pdf ../../data/samples/Dummy-Bank-Statement.pdf \
-  --question "What amounts appear in the statement?" \
-  --mode pipeline
+./scripts/up.sh --gpu
+cd infra && docker compose exec backend python -c \
+  "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
 ```
 
-### Full step-by-step guide
+Needs [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host. Verify with:
 
-**[docs/guides/multi-harness-agents-guide.md](docs/guides/multi-harness-agents-guide.md)** — setup, use, and test for all three harnesses, verification checklist, and troubleshooting.
-
-Also see:
-
-- [agents/README.md](agents/README.md) — harness index  
-- [Design spec](docs/superpowers/specs/2026-07-20-multi-harness-agents-design.md)
+```bash
+docker run --rm --gpus all nvidia/cuda:12.2.1-base-ubuntu22.04 nvidia-smi
+```
 
 ---
 
-## Quick Start (CrewAI + Local LLM)
+## HTTP smoke tests and pytest
 
-### 1. Setup environment
+After `./scripts/up.sh`, use [docs/guides/full-stack-app-guide.md](docs/guides/full-stack-app-guide.md) for curl walkthroughs and test layout.
 
 ```bash
-git clone https://github.com/johnsonhk88/AI-Bank-Statement-Document-Automation-By-LLM-And-Personal-Finanical-Analysis-Prediction.git
-cd AI-Bank-Statement-Document-Automation-By-LLM-And-Personal-Finanical-Analysis-Prediction
-
-python -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+./scripts/test.sh
 ```
 
-### 2. Start LM Studio (recommended)
+---
 
-1. Open LM Studio  
-2. Load a **9B+** model (e.g. qwen2.5-14b-instruct)  
-3. Set context length to **16K+** (32K preferred)  
-4. Start local server at `http://localhost:1234`
+## Experiments (notebooks / `agents/`)
 
-### 3. Run the main CrewAI notebook
+Production analysis is the FastAPI app. These trees are **offline experiments**:
+
+| Harness | Path | How to run |
+|---------|------|------------|
+| CrewAI notebook | `notebooks/ai_agent_skills_dev.ipynb` | project venv + Jupyter |
+| Deep Agents CLI | `agents/deep-agents/` | `run_e2e.py --mode pipeline` (no LLM) |
+| Hermes | `agents/hermes/` | Hermes CLI + Docker sandbox |
+
+Guide: [docs/guides/multi-harness-agents-guide.md](docs/guides/multi-harness-agents-guide.md)
 
 ```bash
+python -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
 jupyter notebook notebooks/ai_agent_skills_dev.ipynb
 ```
 
-### 4. Or try multi-harness agents
-
-| Goal | Start here |
-|------|------------|
-| Offline tools + tests | [Guide § Deep Agents](docs/guides/multi-harness-agents-guide.md#3-deep-agents--setup) |
-| CrewAI notebook | Steps 1–3 above |
-| Docker-sandboxed agent | [Guide § Hermes](docs/guides/multi-harness-agents-guide.md#9-hermes--setup-docker-sandbox) |
-
 ---
 
-## Key Configuration (CrewAI / LiteLLM)
+## Developer notes
 
-### LM Studio
-
-```python
-llm = LLM(
-    model="openai/qwen2.5-14b-instruct",   # Use 9B+ model
-    base_url="http://localhost:1234/v1",
-    api_key="lm-studio",
-    temperature=0.6,
-    max_tokens=2048,
-)
-```
-
-### Async direct calls
-
-```python
-from litellm import acompletion
-
-response = await acompletion(
-    model="openai/your-model",
-    base_url="http://localhost:1234/v1",
-    api_key="lm-studio",
-    messages=[{"role": "user", "content": prompt}],
-)
-```
-
----
-
-## MLflow Tracing (CrewAI path)
-
-MLflow can trace LLM calls, tools, and CrewAI task execution:
-
-```python
-import mlflow
-mlflow.crewai.autolog()
-mlflow.litellm.autolog()
-```
-
-View traces in the MLflow UI after running the notebook.
-
----
-
-## Full-Stack App (v1)
-
-The full-stack app wraps the three agent harnesses (CrewAI, Deep Agents, Hermes) behind a typed FastAPI + React frontend, with PostgreSQL, Qdrant, and Celery for async background processing.
-
-- **Design spec:** [docs/superpowers/specs/2026-07-25-full-stack-app-design.md](docs/superpowers/specs/2026-07-25-full-stack-app-design.md)
-- **Implementation plan:** [docs/superpowers/plans/2026-07-25-full-stack-app.md](docs/superpowers/plans/2026-07-25-full-stack-app.md)
-- **Step-by-step run & test guide:** [docs/guides/full-stack-app-guide.md](docs/guides/full-stack-app-guide.md) — prerequisites, configuration, dev/prod runs, HTTP smoke tests, pytest + vitest walkthroughs, troubleshooting, cheat sheet
-
-### Prerequisites
-
-- Docker 24+ with BuildKit (`DOCKER_BUILDKIT=1`)
-- Docker Compose v2+
-- NVIDIA Container Toolkit (for GPU support — see below)
-- NVIDIA driver ≥ 580 (RTX Pro 4500 Blackwell tested; works with most RTX 20+ GPUs)
-
-### Quickstart
-
-```bash
-# 1. Configure environment
-cp infra/.env.example infra/.env
-
-# 2. Generate JWT secret and admin password hash
-python -c "import secrets; print(secrets.token_urlsafe(32))"            # → JWT_SECRET
-python -c "import bcrypt; print(bcrypt.hashpw(b'your-password', bcrypt.gensalt()).decode())"  # → ADMIN_PASSWORD_HASH
-
-# 3. Edit infra/.env — fill in JWT_SECRET and ADMIN_PASSWORD_HASH.
-#    IMPORTANT: bcrypt hashes contain $ — escape them as $$ in .env:
-#      ADMIN_PASSWORD_HASH=$$2b$$12$$...
-#    (Docker Compose interprets $ as a variable reference.)
-
-# 4. Start everything (prod profile: PostgreSQL + Redis + Qdrant + API + Worker + Nginx on :80)
-cd infra && DOCKER_BUILDKIT=1 docker compose --profile prod up -d --build
-# Open http://localhost
-
-# 5. For development (API with reload + Vite HMR on :5173):
-cd infra && docker compose up -d           # backend services
-cd frontend && npm install && npm run dev   # frontend dev server
-```
-
-### GPU Configuration
-
-To use an NVIDIA GPU inside containers:
-
-```bash
-# 1. Install NVIDIA Container Toolkit (Ubuntu/Debian)
-distribution=$(. /etc/os-release;echo $ID$VERSION_ID)
-curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
-curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | \
-  sudo tee /etc/apt/sources.list.d/nvidia-docker.list
-sudo apt-get update && sudo apt-get install -y nvidia-docker2
-sudo systemctl restart docker
-
-# 2. Verify GPU access
-docker run --rm --gpus all nvidia/cuda:12.2.1-base-ubuntu22.04 nvidia-smi
-
-# 3. Build and run — the Dockerfile installs the correct GPU PyTorch wheel
-#    (torch --index-url https://download.pytorch.org/whl/cu128 — matches Blackwell).
-#    GPU devices are requested via deploy.resources.reservations.devices in docker-compose.yml.
-cd infra && DOCKER_BUILDKIT=1 docker compose --profile prod up -d --build
-
-# 4. Verify PyTorch sees the GPU inside the container
-docker compose exec backend python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-```
-
-> **Note:** Experiments live under `notebooks/` and `agents/`. Production code is `backend/` + `frontend/` + `infra/` + `skills/`. HTTP routes stay under `/api/*`.
-
-### Developer notes
-
-- **`app` is a normal package:** `backend/app/__init__.py` exists. Containers set `PYTHONPATH=/app/backend:/app/skills` so `from app...` and `from crewai_skills_loader import load_skills` both work.
-- **Skills:** edit `skills/` only, then `python scripts/sync_skills.py --apply`. The backend does not depend on harness copies.
-- **passlib / bcrypt:** The Docker image pins `bcrypt<4.1` because passlib 1.7.4 is incompatible with bcrypt ≥ 4.1 (`bcrypt.__about__` removed). If upgrading passlib, retest login flow.
-- **Qdrant healthcheck** uses `/proc/net/tcp` instead of `curl` because the `qdrant/qdrant` minimal image ships without curl or wget.
-- **Worker CWD:** The worker service `cd /app/backend` then runs `celery -A app.worker.celery_app`.
+- Containers set `PYTHONPATH=/app/backend:/app/skills`.
+- Admin login uses **plain** `ADMIN_PASSWORD` in `infra/.env` (hashed in the container). Do not paste bcrypt into Compose.
+- Image pins `bcrypt<4.1` (passlib 1.7.4).
+- Qdrant healthcheck reads `/proc/net/tcp` (no curl in that image).
+- Historical v1 specs: [docs/specs/](docs/specs/) — current ops are getting-started.
+- Decisions: [docs/adr/0001-minio-s3-for-statement-documents.md](docs/adr/0001-minio-s3-for-statement-documents.md), [docs/adr/0002-postgres-ledger.md](docs/adr/0002-postgres-ledger.md), [docs/adr/0003-rustfs-for-local-object-storage.md](docs/adr/0003-rustfs-for-local-object-storage.md)
 
 ---
 
 ## Roadmap
 
-- Wire Deep Agents and Hermes adapters into the live API (CrewAI is the only enabled harness today)
-- Multi-document collections / workspaces
-- Kubernetes deployment
-- Stronger PII (names/addresses) and production embeddings for Deep Agents
+- Wire Hermes into the live API
+- Kubernetes as a separate base project
+- Stronger PII (names/addresses)
+- Multi-document workspaces / forecasting on the SQL ledger
 
 ---
 
 ## License
 
-This project is licensed under the Apache License 2.0.
-
----
-
-Made with care for smarter personal finance automation in Hong Kong.  
-If you find this project useful, please consider giving it a star.
+Apache License 2.0

@@ -86,6 +86,11 @@ def upgrade() -> None:
 
     admin_email = os.environ.get("ADMIN_EMAIL", "")
     admin_password_hash = os.environ.get("ADMIN_PASSWORD_HASH", "")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+    if admin_password:
+        from passlib.context import CryptContext
+
+        admin_password_hash = CryptContext(schemes=["bcrypt"]).hash(admin_password)
     if admin_email and admin_password_hash:
         op.execute(
             sa.text(

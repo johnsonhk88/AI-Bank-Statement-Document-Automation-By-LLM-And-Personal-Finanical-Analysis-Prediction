@@ -1,0 +1,5 @@
+# Optional OCR / layout extras (compose profile ocr or INSTALL_OCR=1)
+ultralytics>=8.3.0
+pytesseract>=0.3.13
+opencv-python-headless>=4.10.0
+pillow>=10.0.0

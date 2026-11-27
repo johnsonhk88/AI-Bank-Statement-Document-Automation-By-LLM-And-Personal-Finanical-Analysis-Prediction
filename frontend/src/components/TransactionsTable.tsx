@@ -25,6 +25,7 @@ export default function TransactionsTable({
           <tr>
             <th className="px-3 py-2 text-left font-medium text-gray-600">Date</th>
             <th className="px-3 py-2 text-left font-medium text-gray-600">Description</th>
+            <th className="px-3 py-2 text-left font-medium text-gray-600">Category</th>
             <th className="px-3 py-2 text-right font-medium text-gray-600">Credit</th>
             <th className="px-3 py-2 text-right font-medium text-gray-600">Debit</th>
             <th className="px-3 py-2 text-right font-medium text-gray-600">Balance</th>
@@ -36,6 +37,7 @@ export default function TransactionsTable({
             <tr key={i} className="hover:bg-gray-50">
               <td className="px-3 py-2 whitespace-nowrap text-gray-700">{tx.date}</td>
               <td className="px-3 py-2 text-gray-700 max-w-xs truncate">{tx.description}</td>
+              <td className="px-3 py-2 whitespace-nowrap text-gray-500">{tx.category || ""}</td>
               <td className="px-3 py-2 text-right whitespace-nowrap text-green-600">
                 {tx.credit != null ? fmt.format(tx.credit) : ""}
               </td>
