@@ -25,3 +25,16 @@ def get_store() -> ObjectStore:
     from app.core.local_store import LocalObjectStore
 
     return LocalObjectStore()
+
+
+def read_upload_bytes(file_obj, max_bytes: int) -> bytes:
+    """Read an upload stream, rejecting payloads larger than max_bytes."""
+    buf = bytearray()
+    while True:
+        chunk = file_obj.read(1024 * 1024)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise ValueError("upload exceeds size limit")
+    return bytes(buf)

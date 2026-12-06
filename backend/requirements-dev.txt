@@ -8,6 +8,7 @@ pytest-asyncio>=0.24.0
 pydantic[email]>=2.0.0
 pydantic-settings>=2.0.0
 sqlalchemy[asyncio]>=2.0.0,<3
+asyncpg>=0.29.0
 pymupdf==1.26.6
 PyYAML==6.0.2
 python-jose[cryptography]>=3.3.0

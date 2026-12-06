@@ -5,8 +5,9 @@ from fastapi.responses import Response
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.hashing import sha256_bytes
-from app.core.storage import get_store
+from app.core.storage import get_store, read_upload_bytes
 from app.deps import get_db, get_current_user
 from app.models import Document, AgentRunItem, User
 from app.schemas.document import DocumentOut, DocumentListResponse
@@ -35,7 +36,18 @@ async def upload_document(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(422, detail={"error": {"code": "VALIDATION", "message": "Only PDF files are accepted"}})
 
-    data = await file.read()
+    try:
+        data = read_upload_bytes(file.file, settings.MAX_UPLOAD_BYTES)
+    except ValueError:
+        raise HTTPException(
+            413,
+            detail={
+                "error": {
+                    "code": "PAYLOAD_TOO_LARGE",
+                    "message": f"File exceeds {settings.MAX_UPLOAD_BYTES} bytes",
+                }
+            },
+        )
     if not data:
         raise HTTPException(422, detail={"error": {"code": "VALIDATION", "message": "Empty file"}})
     if not data.startswith(b"%PDF"):

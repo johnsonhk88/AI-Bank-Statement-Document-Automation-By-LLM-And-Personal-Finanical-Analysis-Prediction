@@ -50,5 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare infra env file
+        run: cp infra/.env.example infra/.env
       - name: Validate compose
         run: docker compose -f infra/docker-compose.yml config

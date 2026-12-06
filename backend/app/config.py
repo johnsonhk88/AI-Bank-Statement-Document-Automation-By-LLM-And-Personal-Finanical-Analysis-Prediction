@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     EMBEDDING_DEVICE: str = "cpu"
     GRAFANA_URL: str = "http://localhost:3001"
     UPLOAD_ROOT: Path = Path(__file__).resolve().parent.parent.parent.parent / "data" / "uploads"
+    MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
 
     STORAGE_BACKEND: str = "local"
     S3_ENDPOINT: str = ""
